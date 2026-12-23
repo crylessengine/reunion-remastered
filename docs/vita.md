@@ -42,8 +42,9 @@ opens the Vita's keyboard, whose text replaces the old name.
 
 The screen is wider than the game's picture, so the objectives stand beside
 it instead of in a drawer over it. A tap on the step to do opens its hint. A
-swipe to the left puts the column away and centres the picture; a tap beside
-the picture brings it back. The port menu's Improvements switch them, and the
+swipe to the left or a tap on the title puts the column away and centres the
+picture; a tap beside the picture brings it back. *Council* counts down to the
+next weekly council. The port menu's Improvements switch them, and the
 weekly council, off for good.
 
 ## Building
