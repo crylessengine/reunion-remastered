@@ -6,7 +6,8 @@
 // full group goes home at once; a stop with nothing to load, or home with
 // nothing to unload, is passed by. Loading and unloading book as a right
 // click on each ore row of the cargo screen does (Cargo_MoveAllOre), so
-// what New Earth can't store stays aboard. The flights are the game's own
+// what New Earth can't store stays aboard; with the council on (game/council.h)
+// only what it needs and can store is loaded (Cargo_LoadForHome). The flights are the game's own
 // (Intel_SetGroupTarget): the pilot, his reach and a Galleon to leave a
 // system, as for Move.
 //
@@ -108,6 +109,8 @@ int Routes_AddStop(int16_t group, int after, int16_t system, int16_t planet, int
 void Routes_RemoveStop(int16_t group, int stop);
 // Swaps stop `stop` with the one before (dir < 0) or after.
 void Routes_MoveStop(int16_t group, int stop, int dir);
+// The group can fly to a body of that system (pilot, hyperdrive, ships).
+bool Routes_Reaches(int16_t group, int16_t system);
 // START ROUTE: the refusal box's text, or nullptr when it runs.
 const char *Routes_Start(int16_t group);
 // END ROUTE.

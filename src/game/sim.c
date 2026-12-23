@@ -13,6 +13,7 @@
 #include "game/cargo.h"
 #include "game/colonize.h"
 #include "game/colonystats.h"
+#include "game/council.h"
 #include "game/courses.h"
 #include "game/droids.h"
 #include "game/dseg.h"
@@ -137,6 +138,14 @@ static void show3(const char *a, const char *b, const char *c)
     char t[256];
     SDL_snprintf(t, sizeof t, "%s%s%s", a, b, c);
     Message_ShowMessage(t);
+}
+
+// What a colony's people miss. Port improvement (game/council.h): the builder
+// reports it, with a remedy, at the weekly council instead.
+static void complaint(const char *a, const char *b, const char *c)
+{
+    if (!Council_TakesComplaints())
+        show3(a, b, c);
 }
 
 // Jade: Amnesty (system 1) planet 7, the Jaanosians' home world.
@@ -453,14 +462,14 @@ static void Sim_ProcessBodyEvents(BodyEventsFrame *parent, int16_t system, int16
         int16_t sick = b->Hazard == 0 ? 2 : 1;
         if (b->Hazard == 0 && medicine == 0) {
             if (System_Random(5) == 0)
-                show3(Lang_Text("Because of disease your people need a medicine plant|  on "), name, end);
+                complaint(Lang_Text("Because of disease your people need a medicine plant|  on "), name, end);
             target -= 10;
             if (target > 25)
                 target = 25;
         }
         if (lmul(sick, b->Population) > hospital) {
             if (System_Random(5) == 0)
-                show3(Lang_Text(" Due to sanitary conditions you need a hospital |  on "), name, end);
+                complaint(Lang_Text(" Due to sanitary conditions you need a hospital |  on "), name, end);
             target -= 10;
             b->Population -= 200;
             if (target > 25)
@@ -488,12 +497,12 @@ static void Sim_ProcessBodyEvents(BodyEventsFrame *parent, int16_t system, int16
             target += 10;
         if (b->Population > 50000 && stadium == 0) {
             if (System_Random(5) == 0)
-                show3(Lang_Text("  Your people ask for a stadium | on "), name, end);
+                complaint(Lang_Text("  Your people ask for a stadium | on "), name, end);
             target -= 20;
         }
         if (b->Population > 70000 && university == 0) {
             if (System_Random(5) == 0)
-                show3(Lang_Text("  Your people demand a University | on "), name, end);
+                complaint(Lang_Text("  Your people demand a University | on "), name, end);
             target -= 20;
         }
         if (planet < 3 && kind_count(19) == 0) {
@@ -501,7 +510,7 @@ static void Sim_ProcessBodyEvents(BodyEventsFrame *parent, int16_t system, int16
                 uint16_t r = System_Random((uint16_t)ldiv32(b->Population, 4));
                 b->Population -= (uint16_t)(r + 500);
                 Intel_ScheduleIdea(0x1E, 0x32, 0x19);
-                show3(Lang_Text(" Your people are dying because of radiation |  on "), name, end);
+                complaint(Lang_Text(" Your people are dying because of radiation |  on "), name, end);
             }
             target -= 40;
         }
@@ -538,7 +547,7 @@ static void Sim_ProcessBodyEvents(BodyEventsFrame *parent, int16_t system, int16
         }
         if (b->Population > food) {
             if (System_Random(3) == 0)
-                show3(Lang_Text(" Your people are starving |  on "), name, end);
+                complaint(Lang_Text(" Your people are starving |  on "), name, end);
             target -= 15;
             if (target > 25)
                 target = 25;
@@ -546,7 +555,7 @@ static void Sim_ProcessBodyEvents(BodyEventsFrame *parent, int16_t system, int16
         }
         if (b->Population > living) {
             if (System_Random(3) == 0)
-                show3(Lang_Text(" There isn't enough living space|  on "), name, end);
+                complaint(Lang_Text(" There isn't enough living space|  on "), name, end);
             target -= 10;
             if (target > 25)
                 target = 25;

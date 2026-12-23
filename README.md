@@ -195,6 +195,17 @@ Changes to the game's design, all on unless you switch them off:
   screen, before EXIT TO DOS, goes back to one. A chapter you have not
   reached is offered if the game data has a `SAVE/CHAPTER.1` to `.5`: a copy
   of such a save, renamed.
+- **Weekly council:** once a week, back in the command centre, your staff
+  report on one page: the developer the next research, the pilot ships and
+  a route for each idle trade group, to fetch the ore that waits (needs Trade
+  routes), the builder what each colony lacks, the commander ships
+  and weapons. Tick what you approve, and it is ordered or built at the usual
+  price; what the credits or ores no longer allow turns grey. Research and
+  routes are approved unless you untick them. They only take over what you have done once
+  yourself: the first of each ship, weapon and building, and the first ore brought
+  home, is yours. With a
+  builder hired, "Your people are starving" and the other daily complaints
+  come here too, each with its remedy.
 
 The DOS game can't load a save that holds what only the port has: a trade
 route, more than 1,000 buildings or more than one staff member at the
@@ -260,7 +271,7 @@ starts a comment.
 | | `fullscreen_refresh` | its refresh rate in Hz; 0 is any |
 | `[game]` | `skip_intro`, `colony_stats`, `detoxin_rate` | `on`, `off` |
 | | `language` | `english`, `german`, `french`, `italian` |
-| `[improvements]` | `more_stations`, `repeat_build`, `trade_routes`, `keyboard_play`, `no_building_limit`, `autosave`, `storage_full_message`, `university_courses`, `objectives`, `objective_timers`, `chapter_windows`, `chapter_saves` | `on`, `off` |
+| `[improvements]` | `more_stations`, `repeat_build`, `trade_routes`, `keyboard_play`, `no_building_limit`, `autosave`, `storage_full_message`, `university_courses`, `objectives`, `objective_timers`, `chapter_windows`, `chapter_saves`, `council` | `on`, `off` |
 | `[fixes]` | `find_jade`, `mine_all_systems`, `meteorite_droids`, `build_on_moons`, `derricks_on_moons`, `drifting_ship`, `disband_list_count`, `annihilate_leaves_screen`, `autoplace_when_full`, `away_staff_hidden`, `cargo_planet_cap`, `station_storage`, `garrison_losses`, `colony_setups`, `demolish_droids`, `building_limit`, `spy_reports`, `league_tip` | `on`, `off` |
 | `[keys]` | see below | |
 

@@ -280,7 +280,10 @@ static void arrive(int16_t group)
 static void depart(int16_t group)
 {
     Route *r = Routes_Of(group);
-    Cargo_MoveAllOre(Groups_At(0, group), r->Next != ROUTE_HOME);
+    if (r->Next != ROUTE_HOME && improvements.council)
+        Cargo_LoadForHome(Groups_At(0, group));  // the pilot chooses (game/council.h)
+    else
+        Cargo_MoveAllOre(Groups_At(0, group), r->Next != ROUTE_HOME);
     advance(group);
     go_to(group);
 }
@@ -401,6 +404,11 @@ void Routes_MoveStop(int16_t group, int stop, int dir)
     RouteStop t = r->Stops[stop - 1];
     r->Stops[stop - 1] = r->Stops[other - 1];
     r->Stops[other - 1] = t;
+}
+
+bool Routes_Reaches(int16_t group, int16_t system)
+{
+    return reach_refusal(group, system) == nullptr;
 }
 
 const char *Routes_Start(int16_t group)

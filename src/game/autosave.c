@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "game/chapters.h"
+#include "game/council.h"
 #include "game/dseg.h"
 #include "game/gfx.h"
 #include "game/improvements.h"
@@ -66,6 +67,7 @@ static void write_copy(void)
 void Autosave_Reset(void)
 {
     Chapters_Reset();
+    Council_Reset();
     autosave.midnights = 0;
     autosave.quick_save = false;
     if (improvements.autosave)

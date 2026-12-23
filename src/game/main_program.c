@@ -16,6 +16,7 @@
 #include "game/chapters.h"
 #include "game/colonize.h"
 #include "game/command.h"
+#include "game/council.h"
 #include "game/courses.h"
 #include "game/credits.h"
 #include "game/droids.h"
@@ -467,6 +468,7 @@ static bool wait_for_event(void)
         Options_Frame();  // port addition: the port menu's changes, frozen cheats
         Chapters_Frame();  // port improvement (game/chapters.h)
         Autosave_Frame();  // port improvement (game/autosave.h): the quick save
+        Council_Frame();  // port improvement (game/council.h)
         if (!wait_retrace())
             return false;
         Game_EventWaitFrames++;  // port addition

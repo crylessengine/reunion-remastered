@@ -204,6 +204,7 @@ static void research(int p)
                             : ds.Game_StaffHired[DEVELOPER] == 0 ? "Hire a developer first."
                             : "Research-design. If it stops, send your developer on a course.");
     s->percent = true;
+    s->product = p;
     s->wait = state == STATE_UNKNOWN;
 }
 
@@ -238,7 +239,8 @@ static void army(Fleet want)
         n[i] = units[i].need;
         step(units[i].text, armed_units(units[i].row, units[i].type) + product(units[i].p)->Stock,
              n[i], big ? "Info-buy. One at a time for each Space station you own."
-                       : "Info-buy, then add them to an army group or New Earth's forces.");
+                       : "Info-buy, then add them to an army group or New Earth's forces.")->product
+            = units[i].p;
     }
     const int h = n[0], s = n[1], d = n[2], c = n[3], t = n[4], a = n[5], l = n[6];
     const struct { const char *text, *tip; int p, need; } arms[] = {
@@ -251,7 +253,7 @@ static void army(Fleet want)
     };
     for (int i = 0; i < (int)SDL_arraysize(arms); i++)
         if (arms[i].need && done(arms[i].p))
-            step(arms[i].text, weapons(i, arms[i].p), arms[i].need, arms[i].tip);
+            step(arms[i].text, weapons(i, arms[i].p), arms[i].need, arms[i].tip)->product = arms[i].p;
 }
 
 // A race's home: a spy satellite, intel 40, the invasion.
@@ -280,14 +282,14 @@ static void supplies(const char *number)
     int mines, n = colonies(&mines);
     sub(number, "Supplies", true);
     step("Found colonies", n, 3, "Apollo, Mir and Penelope: 100,000 each, on a surveyed world.");
-    step("Mines on New Earth", home_buildings(K_MINE), 9, "Planet main, build. Each needs a Miner droid.");
+    step("Mines on New Earth", home_buildings(K_MINE), 9, "Planet main, build. Each needs a Miner droid.")->building = K_MINE;
     step("Droids in those mines", body(AMNESTY, 5, 0)->Droids, 9, "Info-buy Miner droids, then assign them.");
     if (n > 0)
         step("Mines in your colonies", mines, 9 * SDL_min(n, 3), "9 in each, and a Spaceport to bring droids.");
     if (done(P_TRADE_SHIP))
         step("Build Trade ships", trade_units(1) + product(P_TRADE_SHIP)->Stock, 10,
-             "They haul Energon, Raenium and Texon home.");
-    step("Derricks on New Earth", home_buildings(K_DERRICK), 20, "Detoxin, for the fleet to come.");
+             "They haul Energon, Raenium and Texon home.")->product = P_TRADE_SHIP;
+    step("Derricks on New Earth", home_buildings(K_DERRICK), 20, "Detoxin, for the fleet to come.")->building = K_DERRICK;
 }
 
 static void chapter_new_home(void)
@@ -303,37 +305,37 @@ static void chapter_new_home(void)
     sub("1.1", "Satellite", true);
     hire(DEVELOPER, 2, "Hire a developer", "Commanders. Thomas Dempsey, 15,000.");
     research(P_SATELLITE);
-    step("Build Satellites", sats + on_apollo, 1, "Info-buy.");
+    step("Build Satellites", sats + on_apollo, 1, "Info-buy.")->product = P_SATELLITE;
     todo("Launch a satellite to Apollo", on_apollo, apollo_tip);
     reached(on_apollo || !unknown(P_STATION));
 
     sub("1.2", "First mines", true);
     hire(BUILDER, 2, "Hire a builder", "Commanders. William Forbs, 70,000, can found colonies anywhere.");
     research(P_DROID);
-    step("Mines on New Earth", home_buildings(K_MINE), 3, "Planet main, build.");
+    step("Mines on New Earth", home_buildings(K_MINE), 3, "Planet main, build.")->building = K_MINE;
     step("Droids in those mines", body(AMNESTY, 5, 0)->Droids, 3, "Info-buy Miner droids, then assign them.");
 
     sub("1.3", "Satellite carrier", on_apollo || lost_one);
-    step("Build another Satellite", sats + lost_one, 1, "Info-buy.");
+    step("Build another Satellite", sats + lost_one, 1, "Info-buy.")->product = P_SATELLITE;
     todo("Launch it at another planet", lost_one, "It will be lost. That starts the idea of the carrier.");
     research(P_CARRIER);
     hire(PILOT, 2, "Hire a pilot", "Commanders. Jack Benson, 25,000, flies to other systems too.");
-    step("Build Satellite carriers", product(P_CARRIER)->Stock + groups_of(4), 1, "Info-buy, then Ship info, new group.");
+    step("Build Satellite carriers", product(P_CARRIER)->Stock + groups_of(4), 1, "Info-buy, then Ship info, new group.")->product = P_CARRIER;
     todo("Survey worlds for ore", !unknown(P_STATION), "Satellites by carrier to Penelope, Mir and their neighbours.");
     reached(!unknown(P_STATION));
 
     sub("1.4", "The city", true);
-    step("Vehicle plant", home_buildings(K_VEHICLE), 1, "Planet main, build. The Stadium needs it.");
-    step("Stadium", home_buildings(K_STADIUM), 1, "Planet main, build. Needs the better builder.");
-    step("Housing (Building)", home_buildings(K_HOUSING), 8, "More people, more tax: 7,000 live in each.");
+    step("Vehicle plant", home_buildings(K_VEHICLE), 1, "Planet main, build. The Stadium needs it.")->building = K_VEHICLE;
+    step("Stadium", home_buildings(K_STADIUM), 1, "Planet main, build. Needs the better builder.")->building = K_STADIUM;
+    step("Housing (Building)", home_buildings(K_HOUSING), 8, "More people, more tax: 7,000 live in each.")->building = K_HOUSING;
 
     const int stations = Surface_CountBuildings(K_STATION, AMNESTY, 5, 1, false);
     const int haulers = trade_units(0) + trade_units(1) + product(P_TRANSFER)->Stock + product(P_TRADE_SHIP)->Stock;
     sub("1.5", "Miner station", !unknown(P_STATION));
     research(P_STATION);
     research(P_TRANSFER);
-    step("Build a Miner station", product(P_STATION)->Stock + stations, 1, "Info-buy.");
-    step("Build a Transfer ship", haulers, 1, "Info-buy.");
+    step("Build a Miner station", product(P_STATION)->Stock + stations, 1, "Info-buy.")->product = P_STATION;
+    step("Build a Transfer ship", haulers, 1, "Info-buy.")->product = P_TRANSFER;
     step("Form a trade group", groups_of(2), 1, "Ship info, new group. Add the ship and load the station.");
     todo("Place the station on Apollo", stations > 0, "From the group in Apollo's orbit. It starts the Control Centre.");
     reached(!unknown(P_CONTROL));
@@ -419,7 +421,7 @@ static void chapter_morgruls(void)
     sub("3.4", "Hyperspace", !unknown(P_HYPERSPACE));
     research(P_HYPERSPACE);
     research(P_GALLEON);
-    step("Build a Galleon", trade_units(2) + product(P_GALLEON)->Stock, 1, "Info-buy. It takes a trade group out of the system.");
+    step("Build a Galleon", trade_units(2) + product(P_GALLEON)->Stock, 1, "Info-buy. It takes a trade group out of the system.")->product = P_GALLEON;
     reached(met(KALLS) && done(P_GALLEON));
 
     sub("3.5", "Phoenix", system_known(PHOENIX) && done(P_GALLEON));
@@ -447,7 +449,7 @@ static void chapter_morgruls(void)
     research(P_MISSILE);
     research(P_DESTROYER);
     research(P_SPACE_STATION);
-    step("Build a Space station", product(P_SPACE_STATION)->Stock, 1, "Info-buy. Destroyers are built there.");
+    step("Build a Space station", product(P_SPACE_STATION)->Stock, 1, "Info-buy. Destroyers are built there.")->product = P_SPACE_STATION;
 
     sub("3.9", "Invasion fleet", done(P_SPACE_STATION));
     army((Fleet){.hunters = 20, .starfighters = 30, .destroyers = 5, .tanks = 60});
