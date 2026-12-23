@@ -24,6 +24,8 @@ static bool (*key_hook)(const SDL_KeyboardEvent *e);
 static bool drop_text;
 static bool mouse_moved;
 static bool tap_keys;
+static bool (*pointer_hook)(PointerPhase phase, float x, float y);
+static bool hook_holds;  // it took the left button's press
 static int queue[QUEUE_SIZE];
 static int queue_head, queue_count;
 
@@ -201,6 +203,21 @@ static void tapped(uint8_t button)
 #endif
 }
 
+// The left button and the mouse at window coordinates; true: not the game's.
+static bool to_hook(PointerPhase phase, float wx, float wy)
+{
+    if (!pointer_hook || !vid_renderer() || (phase != POINTER_PRESS && !hook_holds))
+        return false;
+    float x, y;
+    SDL_RenderCoordinatesFromWindow(vid_renderer(), wx, wy, &x, &y);
+    bool taken = pointer_hook(phase, x, y);
+    if (phase == POINTER_PRESS)
+        hook_holds = taken;
+    else if (phase == POINTER_RELEASE)
+        hook_holds = false;
+    return phase == POINTER_PRESS ? taken : true;
+}
+
 void input_pump(void)
 {
     SDL_Event e;
@@ -211,12 +228,17 @@ void input_pump(void)
             quit = true;
             break;
         case SDL_EVENT_MOUSE_MOTION:
+            if (to_hook(POINTER_MOVE, e.motion.x, e.motion.y))
+                break;
             set_position(e.motion.x, e.motion.y);
             mouse_moved = true;
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
             uint8_t down = e.button.down;
+            if (e.button.button == SDL_BUTTON_LEFT
+                && to_hook(down ? POINTER_PRESS : POINTER_RELEASE, e.button.x, e.button.y))
+                break;
             set_position(e.button.x, e.button.y);
             mouse_moved = true;
             if (down && e.button.which == SDL_TOUCH_MOUSEID)
@@ -312,6 +334,12 @@ void input_set_shift(bool held) { shift = held; }
 void input_set_key_hook(bool (*hook)(const SDL_KeyboardEvent *e))
 {
     key_hook = hook;
+}
+
+void input_set_pointer_hook(bool (*hook)(PointerPhase phase, float x, float y))
+{
+    pointer_hook = hook;
+    hook_holds = false;
 }
 
 bool input_take_mouse_moved(void)

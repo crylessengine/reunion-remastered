@@ -158,10 +158,15 @@ static void finger_event(const SDL_Event *e)
         py = e->tfinger.y * h;
         float dx = px - down_x, dy = py - down_y;
         if (phase == PHASE_PENDING && dx * dx + dy * dy > (float)DRAG_START * DRAG_START) {
+            // Pressed where the finger went down, then moved to where it is.
+            float to_x = px, to_y = py;
+            px = down_x;
+            py = down_y;
             push_button(SDL_BUTTON_LEFT, true);
+            px = to_x;
+            py = to_y;
             phase = PHASE_LEFT_HELD;
             press_time = now;
-            break;
         }
         push_motion();
         break;
