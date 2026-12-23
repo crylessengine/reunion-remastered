@@ -119,6 +119,10 @@ bool vid_init(const char *title)
 #ifdef SDL_PLATFORM_IOS
     // The iPad window always fills the screen, at the screen's pixel density.
     flags |= SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    // An iPad lying flat may start the app in portrait. SDL takes a resizable
+    // window to fit any orientation, whatever Info.plist says, and would lay
+    // the picture out for that one.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
     if (!SDL_CreateWindowAndRenderer(title, config.window_width, config.window_height, flags,
                                      &window, &renderer)) {
