@@ -7,7 +7,7 @@
 // nothing to unload, is passed by. Loading and unloading book as a right
 // click on each ore row of the cargo screen does (Cargo_MoveAllOre), so
 // what New Earth can't store stays aboard; with the council on (game/council.h)
-// only what it needs and can store is loaded (Cargo_LoadForHome). The flights are the game's own
+// only what it needs and can store is loaded (Council_Load). The flights are the game's own
 // (Intel_SetGroupTarget): the pilot, his reach and a Galleon to leave a
 // system, as for Move.
 //
@@ -69,7 +69,7 @@ typedef struct Route {
     uint8_t Next;     // 1..StopCount, or ROUTE_HOME
     uint8_t Hours;    // docking hours left
     uint8_t Why;      // RouteEnd, while ENDED
-    uint8_t WhyStop;
+    uint8_t WhyStop;  // while running: hauls home since the last council
 } Route;
 static_assert(sizeof(Route) == 24);
 
@@ -87,6 +87,9 @@ bool Routes_Any(void);
 Route *Routes_Of(int16_t group);
 // The group flies or docks on its route (and the switch is on).
 bool Routes_Running(int16_t group);
+// Loads brought home since the council last reported them (game/council.h).
+int Routes_Hauls(int16_t group);
+void Routes_HaulsReported(int16_t group);
 
 // One game hour, after Sim_ProcessTravellingGroups: docking hours, arrivals
 // and departures, and the stop conditions. Nothing with the switch off.

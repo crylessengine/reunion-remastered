@@ -24,6 +24,7 @@ typedef enum : int {
     REQUEST_ORDER,     // `count` pieces of product `what`
     REQUEST_BUILDING,  // `count` buildings of kind `what` on a colony
     REQUEST_ROUTE,     // trade group `what` hauls ore home from `stops`
+    REQUEST_REPORT,    // trade group `what` brought `count` loads home
     REQUEST_NOTE,      // only to be told
 } RequestAction;
 
@@ -39,7 +40,7 @@ typedef struct CouncilRequest {
     bool approved;
 } CouncilRequest;
 
-enum : int { COUNCIL_MAX = 10 };
+enum : int { COUNCIL_MAX = 11 };
 
 typedef struct Council {
     int count;
@@ -56,6 +57,11 @@ int32_t Council_Left(const Council *c, int resource);
 bool Council_Toggle(Council *c, int i);
 // Does what is approved.
 void Council_Carry(const Council *c);
+
+// Loads a trade group docked at a stop of its route: precious ores first, those
+// the wanted ships and weapons take before the others, and of each only what
+// New Earth has room for. Room is kept for the precious ores of later stops.
+void Council_Load(TGroup *g, const Route *route);
 
 // The builder reports what a colony lacks (game/sim.c keeps quiet).
 bool Council_TakesComplaints(void);

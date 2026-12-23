@@ -4,6 +4,7 @@
 
 #include "game/blit.h"
 #include "game/cargo.h"
+#include "game/council.h"
 #include "game/gfx.h"
 #include "game/gfxpath.h"
 #include "game/groups.h"
@@ -55,6 +56,17 @@ static bool active(const Route *r)
 bool Routes_Running(int16_t group)
 {
     return improvements.trade_routes && valid(group) && active(Routes_Of(group));
+}
+
+int Routes_Hauls(int16_t group)
+{
+    return Routes_Running(group) ? Routes_Of(group)->WhyStop : 0;
+}
+
+void Routes_HaulsReported(int16_t group)
+{
+    if (Routes_Running(group))
+        Routes_Of(group)->WhyStop = 0;
 }
 
 // --- The route ----------------------------------------------------------------------
@@ -280,10 +292,15 @@ static void arrive(int16_t group)
 static void depart(int16_t group)
 {
     Route *r = Routes_Of(group);
-    if (r->Next != ROUTE_HOME && improvements.council)
-        Cargo_LoadForHome(Groups_At(0, group));  // the pilot chooses (game/council.h)
-    else
-        Cargo_MoveAllOre(Groups_At(0, group), r->Next != ROUTE_HOME);
+    TGroup *g = Groups_At(0, group);
+    if (r->Next == ROUTE_HOME) {
+        if (Cargo_MoveAllOre(g, false) > 0 && r->WhyStop < 255)
+            r->WhyStop++;
+    } else if (improvements.council) {
+        Council_Load(g, r);  // the pilot chooses (game/council.h)
+    } else {
+        Cargo_MoveAllOre(g, true);
+    }
     advance(group);
     go_to(group);
 }
@@ -434,6 +451,7 @@ void Routes_Stop(int16_t group)
     r->State = ROUTE_IDLE;
     r->Hours = 0;
     r->Why = ROUTE_END_NONE;
+    r->WhyStop = 0;
 }
 
 void Routes_StateText(int16_t group, char *out, size_t size)
