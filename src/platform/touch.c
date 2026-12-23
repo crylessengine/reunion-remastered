@@ -14,6 +14,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "platform/ios/ios.h"
 #include "platform/video.h"
 
 enum : int {
@@ -196,10 +197,18 @@ static void finger_event(const SDL_Event *e)
                 push_key(SDLK_F1, SDL_SCANCODE_F1, true);
                 push_key(SDLK_F1, SDL_SCANCODE_F1, false);
             } else if (max_fingers >= 4) {
-                if (SDL_TextInputActive(vid_window()))
+                if (SDL_TextInputActive(vid_window())) {
                     SDL_StopTextInput(vid_window());
-                else
+#ifdef SDL_PLATFORM_IOS
+                    ios_keyboard_hide();
+#endif
+                } else {
                     SDL_StartTextInput(vid_window());
+#ifdef SDL_PLATFORM_IOS
+                    if (ios_hardware_keyboard())
+                        ios_keyboard_show(vid_window(), false);
+#endif
+                }
             }
         }
         phase = PHASE_IDLE;
