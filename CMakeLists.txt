@@ -127,6 +127,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         MACOSX_BUNDLE_BUNDLE_NAME "Reunion"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+    # The repository has no icon, as it has nothing of the original's art.
+    set(REUNION_ICON "" CACHE FILEPATH "A picture to make the iPad app's icon from")
+    if(REUNION_ICON)
+        add_custom_command(TARGET reunion POST_BUILD
+            COMMAND "${CMAKE_SOURCE_DIR}/tools/ios_icon.sh" "${REUNION_ICON}" "$<TARGET_BUNDLE_DIR:reunion>"
+            VERBATIM)
+    endif()
 endif()
 if(EMSCRIPTEN)
     # The game's waiting loops stay as they are: Asyncify lets

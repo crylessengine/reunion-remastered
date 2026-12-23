@@ -44,6 +44,9 @@ static float down_x, down_y;  // where the first finger went down
 static uint64_t release_at;   // ms of a scheduled button release; 0: none
 static uint8_t release_button;
 static int leaving;  // polls left until the loop is held; 0: on the screen
+// Set by app_event: SDL shows the app's leaving and coming back to event
+// watchers only, they never come out of SDL_PollEvent.
+static SDL_AtomicInt went_away, came_back;
 
 static void push(const SDL_Event *e)
 {
@@ -220,24 +223,44 @@ static void drop_gesture(void)
     fingers = max_fingers = 0;
 }
 
+static bool SDLCALL app_event(void *data, SDL_Event *e)
+{
+    (void)data;
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
+        SDL_SetAtomicInt(&went_away, 1);
+    else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND)
+        SDL_SetAtomicInt(&came_back, 1);
+    return true;
+}
+
 static void wait_for_foreground(void)
 {
     SDL_Event e;
-    for (;;) {
-        if (!SDL_WaitEventTimeout(&e, 250))
-            continue;
-        if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND)
-            break;
-        if (e.type == SDL_EVENT_QUIT) {
+    while (!SDL_GetAtomicInt(&came_back)) {
+        if (SDL_WaitEventTimeout(&e, 250) && e.type == SDL_EVENT_QUIT) {
             SDL_PushEvent(&e);
             break;
         }
     }
 }
 
+// The app left the screen or came back.
+static void take_app_events(void)
+{
+    if (SDL_SetAtomicInt(&went_away, 0) && !leaving) {
+        leaving = SAVE_POLLS;
+        drop_gesture();
+        push_key(SDLK_F11, SDL_SCANCODE_F11, true);
+        push_key(SDLK_F11, SDL_SCANCODE_F11, false);
+    }
+    if (SDL_SetAtomicInt(&came_back, 0))
+        leaving = 0;
+}
+
 static bool poll_gesture(SDL_Event *e)
 {
     for (;;) {
+        take_app_events();
         uint64_t now = SDL_GetTicks();
         if (phase == PHASE_PENDING && now - down_time >= (uint64_t)PRESS_DELAY) {
             push_button(SDL_BUTTON_LEFT, true);
@@ -252,6 +275,8 @@ static bool poll_gesture(SDL_Event *e)
             return true;
         }
         if (!SDL_PollEvent(e)) {
+            if (SDL_GetAtomicInt(&went_away) || SDL_GetAtomicInt(&came_back))
+                continue;  // just now
             // The loop has read everything: one more round of the game.
             if (leaving && --leaving == 0)
                 wait_for_foreground();
@@ -260,16 +285,8 @@ static bool poll_gesture(SDL_Event *e)
         if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION
             || e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED)
             finger_event(e);
-        else if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
-            if (!leaving) {
-                leaving = SAVE_POLLS;
-                drop_gesture();
-                push_key(SDLK_F11, SDL_SCANCODE_F11, true);
-                push_key(SDLK_F11, SDL_SCANCODE_F11, false);
-            }
-        } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND)
-            leaving = 0;
-        else
+        else if (e->type != SDL_EVENT_WILL_ENTER_BACKGROUND
+                 && e->type != SDL_EVENT_DID_ENTER_FOREGROUND)
             return true;
     }
 }
@@ -278,6 +295,7 @@ void touch_init(void)
 {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     enabled = true;
+    SDL_AddEventWatch(app_event, nullptr);
 }
 
 bool touch_poll_event(SDL_Event *e)

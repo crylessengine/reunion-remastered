@@ -53,6 +53,10 @@ Touch controls (one finger stands for the left button):
 Leaving the app presses the quick-save key (F11): with the Autosave
 improvement on, the game is saved wherever a quick save works.
 
+The app has no icon of its own: configure with `-DREUNION_ICON=PICTURE` to
+make one from a picture file (`tools/ios_icon.sh`), such as a frame of the
+game's title.
+
 An app without bundled data asks for a copy of the game: "Choose ZIP or
 ISO..." and "Choose folder..." open the Files picker. The port menu (System)
 can import another copy the same way.
