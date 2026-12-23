@@ -18,6 +18,8 @@
 #include "game/surface.h"
 #include "game/system.h"
 #include "platform/autopilot.h"
+#include "platform/config.h"
+#include "platform/menu.h"
 #include "platform/video.h"
 
 enum : int {
@@ -962,6 +964,11 @@ static void draw_page(SDL_Renderer *r)
     }
     draw_button(LEFT, "Approve", GREEN);
     draw_button(RIGHT - BUTTON_W, "Not now", GREY);
+    if (config.council_note) {  // the first time
+        SDL_snprintf(buf, sizeof buf, "(%s)", menu_opened_by());
+        Hud_TextCentered(PAGE_X + PAGE_W / 2, buttons_y() - 1, "Turn off: port menu", GREY);
+        Hud_TextCentered(PAGE_X + PAGE_W / 2, buttons_y() + HUD_LINE, buf, GREY);
+    }
     Hud_Present(r, 130);
 }
 
@@ -1009,6 +1016,10 @@ static bool hold_council(void)
         Hud_ShowWindow();
     }
     Hud_CloseWindow();
+    if (config.council_note) {
+        config.council_note = false;
+        config_save();
+    }
     return approve;
 }
 

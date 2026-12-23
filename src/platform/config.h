@@ -60,6 +60,9 @@ typedef struct Config {
     // [game]
     bool skip_intro;
     bool colony_stats;  // planet info: the POP row opens the colony's stats
+    // Still to say where to switch them off, the first time: the objectives'
+    // drawer (game/hints.h) and the weekly council (game/council.h).
+    bool objectives_note, council_note;
     bool detoxin_rate;  // droids screen and Derrick info: the Derricks' Detoxin rate
     Language language;  // of the CD's games imported, from the next restart (platform/import.h)
     // [fixes] and [improvements]: a switch not listed is on.
