@@ -197,11 +197,13 @@ Changes to the game's design, all on unless you switch them off:
   of such a save, renamed.
 - **Weekly council:** once a week, back in the command centre, your staff
   report on one page: the developer the next research, the pilot ships and
-  ore that waits, the builder what each colony lacks, the commander ships
+  a route for each idle trade group, to fetch the ore that waits (needs Trade
+  routes), the builder what each colony lacks, the commander ships
   and weapons. Tick what you approve, and it is ordered or built at the usual
-  price; what the credits or ores no longer allow turns grey. Research is
-  approved unless you untick it. They only take over what you have done once
-  yourself: the first of each ship, weapon and building is yours. With a
+  price; what the credits or ores no longer allow turns grey. Research and
+  routes are approved unless you untick them. They only take over what you have done once
+  yourself: the first of each ship, weapon and building, and the first ore brought
+  home, is yours. With a
   builder hired, "Your people are starving" and the other daily complaints
   come here too, each with its remedy.
 

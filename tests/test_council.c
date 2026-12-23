@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
+#include "game/cargo.h"
 #include "game/council.h"
 #include "game/dseg.h"
 #include "game/groups.h"
@@ -12,6 +13,7 @@
 #include "game/main_program.h"
 #include "game/message.h"
 #include "game/planetinfo.h"
+#include "game/routes.h"
 #include "game/saveload.h"
 #include "game/sim.h"
 #include "game/system.h"
@@ -188,6 +190,89 @@ static void test_power(void)
     CHECK(find(REQUEST_BUILDING, 2) >= 0 && buildings == 1);
 }
 
+// An idle trade group gets a route to the places where ore waits.
+static void test_pilot(void)
+{
+    reset();
+    improvements = (Improvements){.trade_routes = true, .council = true};
+    Routes_Reset();
+    hire(0, 1);
+    Groups_At(1, 1)->Storage = 200;
+    for (int k = 0; k < 6; k++)
+        ds.Game_HomeStock[k] = 0;
+    for (int16_t m = 1; m <= 3; m++) {
+        TBody *b = m == 1 ? PlanetInfo_BodyAt(1, 5, 1) : PlanetInfo_BodyAt(1, 4 + m, 0);
+        b->Owner = m == 3 ? 0 : 1;  // the third isn't the player's
+        b->Droids = 1;
+        b->SurfaceType = 1;
+        b->Stores[0] = b->Stores[1] = 3000 * m;
+    }
+    compute();
+    CHECK(find(REQUEST_ROUTE, 1) < 0 && find(REQUEST_NOTE, 0) >= 0);  // no trade group
+    ds.Game_GroupCount = 1;
+    TGroup *g = Groups_At(0, 1);
+    SDL_memset(g, 0, sizeof *g);
+    g->Kind = 2;
+    pstr_set(&g->Name, 17, "Hauler");
+    g->System = 1;
+    g->Planet = 5;
+    g->Status = 1;
+    g->Units[0][1].Count = 4;
+    compute();
+    int i = find(REQUEST_ROUTE, 1);
+    CHECK(i >= 0 && c.requests[i].by_hand && !c.requests[i].approved && !Council_Toggle(&c, i));
+    ds.Game_HomeStock[4] = 100;  // the player has brought some home
+    compute();
+    i = find(REQUEST_ROUTE, 1);
+    CHECK(i >= 0 && c.requests[i].approved && c.requests[i].count == 2);
+    CHECK(find(REQUEST_NOTE, 0) < 0);
+    Council_Carry(&c);
+    CHECK(Routes_Running(1) && Routes_Of(1)->StopCount == 2);
+    for (int h = 0; h < 400; h++) {
+        Sim_AdvanceHour();
+        Sim_ProcessTravellingGroups();
+        Routes_Hour();
+    }
+    CHECK(ds.Game_HomeStock[0] == 9000 && ds.Game_HomeStock[1] == 9000);
+    compute();
+    CHECK(find(REQUEST_ROUTE, 1) < 0);  // it goes round by itself
+    // What New Earth has least of comes first, and only what it has room for.
+    TBody *moon = PlanetInfo_BodyAt(1, 5, 1);
+    for (int k = 0; k < 6; k++)
+        moon->Stores[k] = 90000;
+    TGroup at_moon = *g;
+    at_moon.Moon = 1;
+    SDL_memset(at_moon.Cargo, 0, sizeof at_moon.Cargo);
+    ds.Game_HomeStock[5] = ds.Game_HomeStock[4] = 179000;
+    ds.Game_HomeStock[3] = ds.Game_HomeStock[1] = ds.Game_HomeStock[0] = 185000;
+    ds.Game_HomeStock[2] = 178500;
+    Cargo_LoadForHome(&at_moon);
+    CHECK(at_moon.Cargo[2] == 1500 && at_moon.Cargo[4] == 1000 && at_moon.Cargo[5] == 1000);
+    CHECK(at_moon.Cargo[0] == 0 && at_moon.Cargo[1] == 0 && at_moon.Cargo[3] == 0 && moon->Stores[2] == 88500);
+    for (int k = 0; k < 6; k++)
+        moon->Stores[k] = ds.Game_HomeStock[k] = 100;
+    // The player's cargo stays where it is, and full stores get nothing.
+    Routes_Stop(1);
+    g->Status = 1;
+    g->Planet = 5;
+    g->Moon = 0;
+    PlanetInfo_BodyAt(1, 5, 1)->Stores[0] = 50000;
+    compute();
+    CHECK(find(REQUEST_ROUTE, 1) >= 0);
+    g->Items[2] = 1;
+    compute();
+    CHECK(find(REQUEST_ROUTE, 1) < 0);
+    g->Items[2] = 0;
+    ds.Game_HomeStock[0] = 199000;
+    compute();
+    CHECK(find(REQUEST_ROUTE, 1) < 0 && find(REQUEST_NOTE, 0) < 0);
+    // Without the improvement there are no routes to give.
+    ds.Game_HomeStock[0] = 100;
+    improvements.trade_routes = false;
+    compute();
+    CHECK(find(REQUEST_ROUTE, 1) < 0 && find(REQUEST_NOTE, 0) >= 0);
+}
+
 static void test_complaints(void)
 {
     reset();
@@ -215,6 +300,7 @@ int main(int argc, char *argv[])
     test_commander();
     test_builder();
     test_power();
+    test_pilot();
     test_complaints();
     if (ok)
         printf("ok\n");
