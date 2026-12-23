@@ -34,6 +34,3 @@ int32_t Cargo_ShipRoom(const TGroup *g);
 // ore that fits from the planet's store to the ship (to_ship) or from the
 // ship to the store. Returns the tonnes moved.
 int32_t Cargo_MoveAllOre(TGroup *g, bool to_ship);
-// Port addition (game/council.h): loads what New Earth has least of first, and
-// of each ore only what it has room for, a tenth of its store kept free.
-void Cargo_LoadForHome(TGroup *g);

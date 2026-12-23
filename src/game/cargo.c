@@ -340,28 +340,6 @@ int32_t Cargo_ShipRoom(const TGroup *g)
     return (int32_t)((uint32_t)Cargo_ShipCapacity(g) - used);
 }
 
-void Cargo_LoadForHome(TGroup *g)
-{
-    if (g->System == 1 && g->Planet == 5 && g->Moon == 0)
-        return;
-    TBody *b = PlanetInfo_BodyAt(g->System, g->Planet, g->Moon);
-    const int32_t cap = Groups_PlanetStorage(1, 5, 0) * 900;
-    bool done[6] = {};
-    for (int turn = 0; turn < 6; turn++) {
-        int k = -1;
-        for (int i = 0; i < 6; i++)
-            if (!done[i] && (k < 0 || ds.Game_HomeStock[i] + g->Cargo[i] < ds.Game_HomeStock[k] + g->Cargo[k]))
-                k = i;
-        done[k] = true;
-        int32_t amount = SDL_min(b->Stores[k], cap - ds.Game_HomeStock[k] - g->Cargo[k]);
-        amount = SDL_min(amount, Cargo_ShipRoom(g));
-        if (amount <= 0)
-            continue;
-        g->Cargo[k] += amount;
-        b->Stores[k] -= amount;
-    }
-}
-
 int32_t Cargo_MoveAllOre(TGroup *g, bool to_ship)
 {
     bool home = g->System == 1 && g->Planet == 5 && g->Moon == 0;

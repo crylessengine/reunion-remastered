@@ -553,6 +553,160 @@ static int find(int from, bool waiting)
     return -1;
 }
 
+// --- Ore --------------------------------------------------------------------------------
+
+bool Objectives_OrePrecious(int ore)
+{
+    return body(AMNESTY, 5, 0)->Deposits[ore] == 0;
+}
+
+void Objectives_OreName(int ore, char buf[16])
+{
+    pstr_get(buf, 16, &ds.Names_Ores[ore]);
+    for (size_t n = SDL_strlen(buf); n > 0 && buf[n - 1] == ' '; n--)
+        buf[n - 1] = '\0';
+}
+
+static bool uses(const ObjectiveStep *s, int ore)
+{
+    return s->product && !s->percent && !Objectives_StepDone(s) && product(s->product)->Ores[ore];
+}
+
+// What the wanted pieces take that a week can build, those in the queue being
+// paid for.
+static void ore_use(void)
+{
+    bool counted[36] = {};
+    SDL_zeroa(out->ore_use);
+    for (int i = 0; i < out->count; i++)
+        for (int k = 0; out->subs[i].open && k < out->subs[i].count; k++) {
+            const ObjectiveStep *s = &out->subs[i].steps[k];
+            if (!s->product || s->percent || Objectives_StepDone(s) || counted[s->product]
+                || !done(s->product))
+                continue;
+            counted[s->product] = true;
+            const TProduct *p = product(s->product);
+            int week = SDL_max(7 * 24 * ds.Game_ProductionRate / SDL_max(p->WorkPerPiece, 1), 1);
+            if (p->SpaceBuilt)
+                week = SDL_max(product(P_SPACE_STATION)->Stock, 1);
+            int n = SDL_min(s->need - s->have - p->Queued, week);
+            for (int o = 0; n > 0 && o < 6; o++)
+                out->ore_use[o] += p->Ores[o] * n;
+        }
+}
+
+// Where more of an ore can come from: waiting at a colony, a colony with room
+// for mines, the free world with most of it (its other precious ores count a
+// little).
+static void ore_source(OreShortage *w)
+{
+    int32_t most = 0;
+    int mine = 0, find = 0;
+    OreShortage at_mine = *w, at_find = *w;
+    for (int16_t s = 1; s <= 8; s++)
+        for (int16_t p = 1; ds.Galaxy_SystemStatus[s - 1] == 1 && p <= ds.Galaxy_PlanetCount[s - 1]; p++) {
+            if (!planet_found(s, p))
+                continue;
+            const int moons = *(const uint8_t *)(ds.Galaxy_MoonLists[s - 1] + (p - 1));
+            for (int16_t m = 0; m <= moons; m++) {
+                const TBody *b = body(s, p, m);
+                const bool home = s == AMNESTY && p == 5 && m == 0;
+                if (b->SurfaceType == 2)  // gaseous
+                    continue;
+                if (b->Owner == 1 && !home && b->Stores[w->ore] > most) {
+                    most = b->Stores[w->ore];
+                    w->system = s, w->planet = p, w->moon = m;
+                }
+                if (b->Owner == 1 && b->Colony && b->Deposits[w->ore] > mine
+                    && (w->ore == 0 ? b->Deposits[0] >= 10 && Surface_CountBuildings(K_DERRICK, s, p, m, false) < 20
+                                    : b->Mineable && b->Droids < 9)) {
+                    mine = b->Deposits[w->ore];
+                    at_mine.system = s, at_mine.planet = p, at_mine.moon = m;
+                }
+                int worth = b->Deposits[w->ore] * 10;
+                for (int o = 0; o < 6 && worth; o++)
+                    worth += Objectives_OrePrecious(o) ? b->Deposits[o] : 0;
+                if (b->Owner == 0 && b->Mineable && !b->Droids && w->ore != 0 && worth > find) {
+                    find = worth;
+                    at_find.system = s, at_find.planet = p, at_find.moon = m;
+                }
+            }
+        }
+    if (most >= SDL_max((w->need - w->have) / 2, 1000)) {
+        w->remedy = ORE_HAUL;
+    } else if (mine >= 20) {
+        *w = at_mine;
+        w->remedy = ORE_MINE;
+    } else {
+        *w = at_find;
+        w->remedy = ORE_FIND;
+    }
+}
+
+// The ore that is furthest from enough, a precious one before the others.
+static void ore_shortage(void)
+{
+    ore_use();
+    out->ore = (OreShortage){};
+    if (out->number < 2)
+        return;
+    const int32_t room = Groups_PlanetStorage(AMNESTY, 5, 0) * 900;
+    int64_t worst = 0;
+    for (int o = 0; o < 6; o++) {
+        int32_t need = SDL_min(out->ore_use[o], room), have = SDL_max(ds.Game_HomeStock[o], 0);
+        if (have >= need)
+            continue;
+        int64_t lack = (int64_t)(need - have) * 1000 / need + (Objectives_OrePrecious(o) ? 2000 : 1);
+        if (lack > worst) {
+            worst = lack;
+            out->ore = (OreShortage){.remedy = ORE_FIND, .ore = o, .have = have, .need = need};
+        }
+    }
+    if (out->ore.remedy)
+        ore_source(&out->ore);
+}
+
+// Its step goes before the one it holds up; the text says about where, the
+// tip exactly.
+static void ore_step(void)
+{
+    static char tip[100];
+    const OreShortage *w = &out->ore;
+    if (!w->remedy || out->current < 0 || out->subs[out->current].count >= OBJECTIVES_STEPS)
+        return;
+    char ore[16], where[40] = "", near[40], text[40];
+    Objectives_OreName(w->ore, ore);
+    if (w->planet)
+        PlanetInfo_GetBodyName(where, sizeof where, w->system, w->planet, w->moon);
+    if (w->remedy == ORE_HAUL) {
+        SDL_snprintf(text, sizeof text, "Bring %s home", ore);
+        SDL_snprintf(tip, sizeof tip, "%d t wait on %s. Send a trade group, or give it a route.",
+                     (int)body(w->system, w->planet, w->moon)->Stores[w->ore], where);
+    } else if (w->remedy == ORE_MINE) {
+        SDL_snprintf(text, sizeof text, "Mine more %s", ore);
+        SDL_snprintf(tip, sizeof tip, w->ore == 0 ? "%s has it. Build more Derricks there."
+                                                  : "%s has it: up to 9 mines there, each with a droid.", where);
+    } else if (!w->planet) {
+        SDL_snprintf(text, sizeof text, "Find %s", ore);
+        SDL_strlcpy(tip, "No free world you can reach has any. Trade for it, or conquer.", sizeof tip);
+    } else {
+        PlanetInfo_GetBodyName(near, sizeof near, w->system, w->planet, 0);
+        if (w->moon)
+            SDL_snprintf(text, sizeof text, "Find %s near %s", ore, near);
+        else
+            SDL_snprintf(text, sizeof text, "Find %s on a free planet", ore);
+        SDL_snprintf(tip, sizeof tip, "%s has most. Found a colony, or place a Miner station.", where);
+    }
+    Subchapter *s = &out->subs[out->current];
+    int at = Objectives_FirstOpen(s);
+    while (at < s->count && !uses(&s->steps[at], w->ore))
+        at++;
+    SDL_memmove(&s->steps[at + 1], &s->steps[at], (size_t)(s->count - at) * sizeof *s->steps);
+    s->count++;
+    s->steps[at] = (ObjectiveStep){.tip = tip, .have = w->have, .need = w->need};
+    SDL_strlcpy(s->steps[at].text, text, sizeof s->steps[at].text);
+}
+
 // The story up to the chapter, as it went in this game.
 static const char *recap(int number)
 {
@@ -608,4 +762,6 @@ void Objectives_Compute(Objectives *o)
         o->current = find(0, false);
     if (o->current < 0)
         o->current = find(0, true);
+    ore_shortage();
+    ore_step();
 }

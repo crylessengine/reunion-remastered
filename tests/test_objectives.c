@@ -5,11 +5,13 @@
 #include <stdio.h>
 
 #include "game/dseg.h"
+#include "game/groups.h"
 #include "game/hints.h"
 #include "game/improvements.h"
 #include "game/main_program.h"
 #include "game/message.h"
 #include "game/objectives.h"
+#include "game/planetinfo.h"
 #include "game/options.h"
 #include "game/system.h"
 #include "platform/video.h"
@@ -126,6 +128,47 @@ static void test_wars(void)
     CHECK(SDL_strlen(o.recap) > 0);
 }
 
+// Ore that holds the building up: a step before the one that waits for it,
+// roughly where; the tip says exactly where.
+static void test_ore(void)
+{
+    reset();
+    Groups_InitPlanetForce();
+    Groups_At(1, 1)->Storage = 200;
+    ds.Galaxy_SystemStatus[0] = 1;
+    ds.Game_StoryStage = 2;
+    ds.Game_ProductionRate = 10;
+    ds.Game_StaffHired[2] = 2;
+    ds.Intel_MorgrulAttack1Timer = 600;
+    ds.Research_Products[9].State = ds.Research_Products[10].State = 5;
+    for (int k = 0; k < 6; k++)
+        ds.Game_HomeStock[k] = 100000;
+    compute();
+    CHECK(o.ore.remedy == ORE_ENOUGH && o.ore_use[4] == 8 * 78 + 21 * 78);  // a week's Hunters and lasers
+    ds.Game_HomeStock[4] = 100;
+    compute();
+    CHECK(o.ore.remedy == ORE_FIND && o.ore.ore == 4 && o.ore.have == 100 && o.ore.need == 29 * 78);
+    const Subchapter *s = &o.subs[o.current];
+    const ObjectiveStep *t = &s->steps[Objectives_FirstOpen(s)];
+    char where[40];
+    PlanetInfo_GetBodyName(where, sizeof where, o.ore.system, o.ore.planet, o.ore.moon);
+    printf("%s: %s\n", t->text, t->tip);
+    CHECK(SDL_strncmp(t->text, "Find Raenium", 12) == 0 && t[1].product == 10);
+    CHECK(SDL_strstr(t->text, where) == nullptr && SDL_strstr(t->tip, where) != nullptr);
+    // It waits at a colony.
+    TBody *moon = PlanetInfo_BodyAt(1, 5, 1);
+    moon->Owner = 1;
+    moon->Colony = 1;
+    moon->Droids = 9;
+    moon->Stores[4] = 5000;
+    compute();
+    CHECK(o.ore.remedy == ORE_HAUL && o.ore.planet == 5 && o.ore.moon == 1);
+    moon->Stores[4] = 0;
+    moon->Droids = 3;
+    compute();
+    CHECK(o.ore.remedy == ORE_MINE && o.ore.moon == 1);
+}
+
 // Every chapter, in games where nothing was done: no crash, texts that fit.
 static void test_texts(void)
 {
@@ -212,6 +255,7 @@ int main(void)
     test_satellite();
     test_deadline();
     test_wars();
+    test_ore();
     test_texts();
     test_drawer();
     if (ok)

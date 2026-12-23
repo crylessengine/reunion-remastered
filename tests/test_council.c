@@ -5,7 +5,6 @@
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
-#include "game/cargo.h"
 #include "game/council.h"
 #include "game/dseg.h"
 #include "game/groups.h"
@@ -236,19 +235,38 @@ static void test_pilot(void)
     CHECK(ds.Game_HomeStock[0] == 9000 && ds.Game_HomeStock[1] == 9000);
     compute();
     CHECK(find(REQUEST_ROUTE, 1) < 0);  // it goes round by itself
-    // What New Earth has least of comes first, and only what it has room for.
+    i = find(REQUEST_REPORT, 1);
+    CHECK(i >= 0 && c.requests[i].count == 3 && !Council_Toggle(&c, i));  // 18,000 t, 8,000 a load
+    CHECK(SDL_strcmp(c.requests[i].text, "Hauler: 3 hauls") == 0);
+    Routes_HaulsReported(1);
+    CHECK(Routes_Hauls(1) == 0 && Routes_Running(1));
+    // The precious first, then what New Earth has least of, and only what it has
+    // room for.
     TBody *moon = PlanetInfo_BodyAt(1, 5, 1);
     for (int k = 0; k < 6; k++)
         moon->Stores[k] = 90000;
     TGroup at_moon = *g;
+    at_moon.Planet = 5;
     at_moon.Moon = 1;
     SDL_memset(at_moon.Cargo, 0, sizeof at_moon.Cargo);
     ds.Game_HomeStock[5] = ds.Game_HomeStock[4] = 179000;
     ds.Game_HomeStock[3] = ds.Game_HomeStock[1] = ds.Game_HomeStock[0] = 185000;
     ds.Game_HomeStock[2] = 178500;
-    Cargo_LoadForHome(&at_moon);
+    Route route = {.StopCount = 1, .Stops = {{1, 5, 1}}, .State = ROUTE_DOCKED, .Next = 1};
+    Council_Load(&at_moon, &route);
     CHECK(at_moon.Cargo[2] == 1500 && at_moon.Cargo[4] == 1000 && at_moon.Cargo[5] == 1000);
     CHECK(at_moon.Cargo[0] == 0 && at_moon.Cargo[1] == 0 && at_moon.Cargo[3] == 0 && moon->Stores[2] == 88500);
+    SDL_memset(at_moon.Cargo, 0, sizeof at_moon.Cargo);
+    for (int k = 0; k < 6; k++)
+        ds.Game_HomeStock[k] = 1000 * k;
+    moon->Stores[4] = 0;
+    moon->Stores[5] = 3000;
+    route.StopCount = 2;
+    route.Stops[1] = (RouteStop){1, 6, 0};
+    PlanetInfo_BodyAt(1, 6, 0)->Stores[4] = 2000;  // room is kept for it
+    Council_Load(&at_moon, &route);
+    CHECK(at_moon.Cargo[5] == 3000 && at_moon.Cargo[0] == 3000 && at_moon.Cargo[1] == 0);
+    PlanetInfo_BodyAt(1, 6, 0)->Stores[4] = 0;
     for (int k = 0; k < 6; k++)
         moon->Stores[k] = ds.Game_HomeStock[k] = 100;
     // The player's cargo stays where it is, and full stores get nothing.
@@ -271,6 +289,33 @@ static void test_pilot(void)
     improvements.trade_routes = false;
     compute();
     CHECK(find(REQUEST_ROUTE, 1) < 0 && find(REQUEST_NOTE, 0) >= 0);
+}
+
+// The ore that holds the army up: more mines, else a Miner station.
+static void test_expansion(void)
+{
+    war();
+    hire(1, 2);
+    Groups_At(1, 1)->Storage = 200;
+    ds.Galaxy_SystemStatus[0] = 1;
+    ds.Research_Products[4].State = 5;
+    ds.Research_Products[4].Produced = 1;
+    ds.Research_Products[6].State = 5;
+    ds.Research_Products[HUNTER - 1].Stock = 1;
+    ds.Research_Products[LASER - 1].Stock = 1;
+    ds.Game_HomeStock[4] = 0;  // Raenium
+    compute();
+    int i = find(REQUEST_ORDER, 5);
+    CHECK(i >= 0 && !c.requests[i].by_hand && SDL_strstr(c.requests[i].why, "Raenium") != nullptr);
+    CHECK(SDL_strstr(c.requests[i].why, "Hint") != nullptr);  // no satellite has seen it
+    ds.Research_Products[4].Stock = 1;
+    compute();
+    CHECK(find(REQUEST_ORDER, 5) < 0 && find(REQUEST_NOTE, 5) >= 0);
+    ds.Game_HomeStock[4] = 100000;
+    ds.Game_HomeStock[1] = 0;  // Energon, which New Earth has itself
+    compute();
+    i = find(REQUEST_BUILDING, 4);
+    CHECK(find(REQUEST_NOTE, 5) < 0 && i >= 0 && SDL_strstr(c.requests[i].why, "Energon runs short"));
 }
 
 static void test_complaints(void)
@@ -301,6 +346,7 @@ int main(int argc, char *argv[])
     test_builder();
     test_power();
     test_pilot();
+    test_expansion();
     test_complaints();
     if (ok)
         printf("ok\n");

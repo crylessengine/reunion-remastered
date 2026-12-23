@@ -186,6 +186,8 @@ Changes to the game's design, all on unless you switch them off:
   back or click its title to put it away. The targets are the
   [walkthrough](docs/walkthrough.md)'s. What gives more away, such as whom
   to hire, waits behind the step's Hint button.
+  When an ore holds up what you are building, a step says so ("Find Raenium
+  near Jade"), and its Hint names the place.
 - **Time left:** with the objectives, the days to the next meeting or
   attack. The last fifth is red, on the drawer's handle too.
 - **Chapter windows:** as each chapter begins, the story so far and what
@@ -206,6 +208,10 @@ Changes to the game's design, all on unless you switch them off:
   home, is yours. With a
   builder hired, "Your people are starving" and the other daily complaints
   come here too, each with its remedy.
+  When an ore runs short, the builder asks for mines where you have it, or a
+  Miner station. Groups on a route load precious ores first (those New Earth
+  has none of), above all what production needs, and only what New Earth can
+  store; the report counts each route's hauls.
 
 The DOS game can't load a save that holds what only the port has: a trade
 route, more than 1,000 buildings or more than one staff member at the

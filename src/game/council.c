@@ -25,7 +25,7 @@ enum : int {
     OPEN_MIN_MS = 500,  // a click meant for the game decides nothing
 };
 enum : int {
-    P_DROID = 2, P_SATELLITE = 3, P_CARRIER = 4, P_STATION = 5, P_TRANSFER = 6, P_TRADE_SHIP = 9,
+    P_DROID = 2, P_SATELLITE = 3, P_CARRIER = 4, P_STATION = 5, P_TRANSFER = 6, P_CONTROL = 7, P_TRADE_SHIP = 9,
     P_HYPERSPACE = 14, P_GALLEON = 15,
 };
 enum : int {
@@ -37,7 +37,7 @@ enum : int { WHY_COLS = 48 };  // letters in a line of the page
 enum : int { STAFF_PILOT, STAFF_BUILDER, STAFF_COMMANDER, STAFF_DEVELOPER };
 static const int staff_of[ADVISORS] = {STAFF_DEVELOPER, STAFF_PILOT, STAFF_BUILDER, STAFF_COMMANDER};
 static const int most_of[ADVISORS] = {1, 2, 4, 3};  // lines on the page
-static_assert(1 + 2 + 4 + 3 == COUNCIL_MAX);
+static_assert(1 + 2 + 4 + 3 < COUNCIL_MAX);  // and the routes' hauls
 
 static Council *out;
 
@@ -295,6 +295,7 @@ static void needs_of(Colony *c)
 typedef struct Source {
     RouteStop stop;
     int32_t ore;  // what waits there that New Earth has room for
+    int64_t worth;  // the same, precious ore counting more
     int routes;   // that go there, running or asked for
 } Source;
 enum : int { SOURCES = 128, WORTH_A_ROUTE = 1000, WORTH_A_NOTE = 5000, FOR_EACH_ROUTE = 50000 };
@@ -310,6 +311,13 @@ static bool same_place(RouteStop a, RouteStop b)
     return a.System == b.System && a.Planet == b.Planet && a.Moon == b.Moon;
 }
 
+// How much an ore matters: precious before common, wanted by production before
+// not.
+static int rank_of(const Objectives *o, int ore)
+{
+    return (Objectives_OrePrecious(ore) ? 2 : 0) + (o->ore_use[ore] > 0);
+}
+
 // New Earth's room for an ore; under a tenth free doesn't count.
 static bool home_has_room(int ore)
 {
@@ -317,7 +325,7 @@ static bool home_has_room(int ore)
     return ds.Game_HomeStock[ore] < cap / 10 * 9;
 }
 
-static void add_source(Source *list, int *n, int16_t s, int16_t p, int16_t m)
+static void add_source(const Objectives *o, Source *list, int *n, int16_t s, int16_t p, int16_t m)
 {
     const TBody *b = PlanetInfo_BodyAt(s, p, m);
     if (*n >= SOURCES || b->Owner != 1 || (!b->Colony && !b->Droids) || b->SurfaceType == 2
@@ -325,8 +333,10 @@ static void add_source(Source *list, int *n, int16_t s, int16_t p, int16_t m)
         return;
     Source e = {.stop = {(uint8_t)s, (uint8_t)p, (uint8_t)m}};
     for (int k = 0; k < 6; k++)
-        if (home_has_room(k))
+        if (home_has_room(k)) {
             e.ore += SDL_max(b->Stores[k], 0);
+            e.worth += (int64_t)SDL_max(b->Stores[k], 0) << (2 * rank_of(o, k));
+        }
     for (int16_t i = 1; i <= ds.Game_GroupCount && i <= ROUTE_SLOTS; i++)
         for (int k = 0; Routes_Running(i) && k < Routes_Of(i)->StopCount; k++)
             e.routes += same_place(Routes_Of(i)->Stops[k], e.stop);
@@ -360,18 +370,18 @@ static bool idle_group(int16_t i)
     return Cargo_ItemsSpace(g) == 0;
 }
 
-// A route for idle group i: the richest places of one system, where enough waits
-// for one more, in the order of their planets.
+// A route for idle group i: the places of one system worth most, where enough
+// waits for one more, the best first.
 static void route_for(int16_t i, Source *list, int n)
 {
     int best = 0;
-    int32_t most = 0;
+    int64_t most = 0;
     for (int s = 1; s <= 8; s++) {
-        int32_t sum = 0;
+        int64_t sum = 0;
         for (int k = 0; k < n; k++)
             if (list[k].stop.System == s && open_to_route(&list[k])
                 && Routes_Reaches(i, (int16_t)s))
-                sum += list[k].ore;
+                sum += list[k].worth;
         if (sum > most) {
             most = sum;
             best = s;
@@ -387,7 +397,7 @@ static void route_for(int16_t i, Source *list, int n)
         int top = -1;
         for (int k = 0; k < n; k++)
             if (list[k].stop.System == best && open_to_route(&list[k])
-                && !taken[k] && (top < 0 || list[k].ore > list[top].ore))
+                && !taken[k] && (top < 0 || list[k].worth > list[top].worth))
                 top = k;
         if (top < 0)
             break;
@@ -396,12 +406,9 @@ static void route_for(int16_t i, Source *list, int n)
                                    list[top].stop.Moon);
         taken[top] = true;
         ore += list[top].ore;
+        r->stops[r->count] = list[top].stop;
+        list[top].routes++;
     }
-    for (int k = 0, stop = 0; k < n; k++)
-        if (taken[k]) {
-            r->stops[stop++] = list[k].stop;
-            list[k].routes++;
-        }
     char name[24];
     pstr_get(name, sizeof name, &Groups_At(0, i)->Name);
     for (size_t c = SDL_strlen(name); c > 0 && name[c - 1] == ' '; c--)
@@ -420,16 +427,16 @@ static void route_for(int16_t i, Source *list, int n)
                      (int)ore);
 }
 
-static void hauling(void)
+static void hauling(const Objectives *o)
 {
     static Source list[SOURCES];
     int n = 0;
     for (int16_t s = 1; s <= 8; s++)
         for (int16_t p = 1; ds.Galaxy_SystemStatus[s - 1] == 1 && p <= ds.Galaxy_PlanetCount[s - 1]; p++) {
-            add_source(list, &n, s, p, 0);
+            add_source(o, list, &n, s, p, 0);
             const int moons = *(const uint8_t *)(ds.Galaxy_MoonLists[s - 1] + (p - 1));
             for (int16_t m = 1; m <= moons; m++)
-                add_source(list, &n, s, p, m);
+                add_source(o, list, &n, s, p, m);
         }
     for (int16_t i = 1; improvements.trade_routes && i <= ds.Game_GroupCount && i <= ROUTE_SLOTS; i++)
         if (idle_group(i))
@@ -440,6 +447,14 @@ static void hauling(void)
             top = &list[k];
     if (!top || asked_for_any(REQUEST_ROUTE))
         return;
+    // More ships for it, as many again as a week builds.
+    const int ship = product(P_TRADE_SHIP)->State == 5 ? P_TRADE_SHIP : P_TRANSFER;
+    int owned = product(ship)->Stock;
+    for (int16_t i = 1; i <= ds.Game_GroupCount; i++)
+        if (Groups_At(0, i)->Kind == 2)
+            owned += Groups_At(0, i)->Units[0][ship == P_TRADE_SHIP].Count;
+    if (product(ship)->Stock < 5)
+        order(PILOT, ship, 5, owned, "Ore waits, and no trade group is free to fetch it.");
     CouncilRequest *r = add(PILOT, REQUEST_NOTE, 0, 0);
     if (!r)
         return;
@@ -449,6 +464,95 @@ static void hauling(void)
     SDL_strlcpy(r->why, improvements.trade_routes ? "No trade group is free for it. A new one could fetch it."
                                                   : "Send a trade group for it.",
                 sizeof r->why);
+}
+
+void Council_Load(TGroup *g, const Route *route)
+{
+    static Objectives o;
+    Objectives_Compute(&o);
+    TBody *b = PlanetInfo_BodyAt(g->System, g->Planet, g->Moon);
+    const int32_t cap = Groups_PlanetStorage(1, 5, 0) * 900;  // a tenth stays free
+    bool done[6] = {};
+    for (int turn = 0; turn < 6; turn++) {
+        int k = -1;
+        for (int i = 0; i < 6; i++) {
+            if (done[i])
+                continue;
+            int better = k < 0 ? 1 : rank_of(&o, i) - rank_of(&o, k);
+            if (better > 0 || (better == 0 && ds.Game_HomeStock[i] + g->Cargo[i]
+                                                  < ds.Game_HomeStock[k] + g->Cargo[k]))
+                k = i;
+        }
+        done[k] = true;
+        int32_t room = Cargo_ShipRoom(g);
+        for (int i = 0; i < 6 && !Objectives_OrePrecious(k); i++) {
+            int32_t later = 0;  // precious ore of the stops to come
+            for (int stop = route->Next; Objectives_OrePrecious(i) && stop < route->StopCount; stop++) {
+                const RouteStop *s = &route->Stops[stop];
+                later += SDL_max(PlanetInfo_BodyAt(s->System, s->Planet, s->Moon)->Stores[i], 0);
+            }
+            room -= SDL_clamp(cap - ds.Game_HomeStock[i] - g->Cargo[i], 0, later);
+        }
+        int32_t amount = SDL_min(b->Stores[k], cap - ds.Game_HomeStock[k] - g->Cargo[k]);
+        amount = SDL_min(amount, room);
+        if (amount <= 0)
+            continue;
+        g->Cargo[k] += amount;
+        b->Stores[k] -= amount;
+    }
+}
+
+// The hauls of each route since the last report: a line each, or one for all
+// of them where the page is full.
+static void report_hauls(void)
+{
+    int routes = 0, hauls = 0;
+    for (int16_t i = 1; i <= ds.Game_GroupCount && i <= ROUTE_SLOTS; i++)
+        if (Routes_Running(i)) {
+            routes++;
+            hauls += Routes_Hauls(i);
+        }
+    const int lines = COUNCIL_MAX - out->count;
+    if (routes == 0 || lines <= 0)
+        return;
+    const bool each = routes <= lines;
+    char all[128] = "";
+    for (int16_t i = 1; i <= ds.Game_GroupCount && i <= ROUTE_SLOTS; i++) {
+        if (!Routes_Running(i))
+            continue;
+        const Route *route = Routes_Of(i);
+        const int n = Routes_Hauls(i);
+        char name[24], where[40];
+        pstr_get(name, sizeof name, &Groups_At(0, i)->Name);
+        for (size_t c = SDL_strlen(name); c > 0 && name[c - 1] == ' '; c--)
+            name[c - 1] = '\0';
+        if (!each) {
+            char one[40];
+            SDL_snprintf(one, sizeof one, "%s%s %d", all[0] ? ", " : "", name, n);
+            SDL_strlcat(all, one, sizeof all);
+            continue;
+        }
+        CouncilRequest *r = &out->requests[out->count++];
+        *r = (CouncilRequest){.advisor = PILOT, .action = REQUEST_REPORT, .what = i, .count = n};
+        SDL_snprintf(r->text, sizeof r->text, "%s: %d %s", name, n, n == 1 ? "haul" : "hauls");
+        SDL_strlcpy(r->why, "Since the last report, from ", sizeof r->why);
+        for (int k = 0; k < route->StopCount; k++) {
+            char longer[128];
+            PlanetInfo_GetBodyName(where, sizeof where, route->Stops[k].System, route->Stops[k].Planet,
+                                   route->Stops[k].Moon);
+            SDL_snprintf(longer, sizeof longer, "%s%s%s", r->why, k ? ", " : "", where);
+            if (Hud_Lines(longer, WHY_COLS) <= 2)
+                SDL_strlcpy(r->why, longer, sizeof r->why);
+        }
+    }
+    if (each)
+        return;
+    CouncilRequest *r = &out->requests[out->count++];
+    *r = (CouncilRequest){.advisor = PILOT, .action = REQUEST_REPORT, .count = hauls};
+    SDL_snprintf(r->text, sizeof r->text, "%d routes: %d hauls", routes, hauls);
+    SDL_strlcpy(r->why, all, sizeof r->why);
+    for (size_t n = SDL_strlen(r->why); Hud_Lines(r->why, WHY_COLS) > 2; n--)
+        r->why[n - 1] = '\0';
 }
 
 // A group on a route is full of what New Earth can't store.
@@ -464,6 +568,44 @@ static bool haulers_stuck(void)
             return true;
     }
     return false;
+}
+
+// More of the ore that runs short: mines where a colony of the player's has it,
+// else a Miner station for a world that has. Which one, unless the player's
+// satellites have shown it, is the hint's to tell.
+static void expansion(const Objectives *o, Colony *list, int n)
+{
+    const OreShortage *w = &o->ore;
+    char ore[16], where[40] = "", why[100];
+    if (w->remedy != ORE_MINE && w->remedy != ORE_FIND)
+        return;
+    Objectives_OreName(w->ore, ore);
+    if (w->remedy == ORE_MINE) {
+        const int kind = w->ore == 0 ? K_DERRICK : K_MINE;
+        for (int i = 0; i < n; i++)
+            if (list[i].system == w->system && list[i].planet == w->planet && list[i].moon == w->moon) {
+                SDL_snprintf(why, sizeof why, "%s runs short, and %s has it.", ore, list[i].name);
+                building(&list[i], kind, SDL_min((kind == K_MINE ? 9 : 20) - all_of(&list[i], kind), 3), why);
+            }
+        return;
+    }
+    if (!w->planet)
+        return;
+    PlanetInfo_GetBodyName(where, sizeof where, w->system, w->planet, w->moon);
+    const bool seen = PlanetInfo_BodyAt(w->system, w->planet, w->moon)->InfoLevel >= 10;
+    if (!seen)
+        SDL_strlcpy(where, "the world in the Hint", sizeof where);
+    if (product(P_STATION)->Stock > 0) {
+        CouncilRequest *r = add(BUILDER, REQUEST_NOTE, P_STATION, 0);
+        if (r) {
+            SDL_strlcpy(r->text, "A Miner station is ready", sizeof r->text);
+            SDL_snprintf(r->why, sizeof r->why, "%s runs short. A trade group can take it to %s.", ore, where);
+        }
+        return;
+    }
+    SDL_snprintf(why, sizeof why, "%s runs short. It could mine %s.", ore, where);
+    // The first one, placed, gave the developer the Control Centre.
+    order(BUILDER, P_STATION, 1, product(P_CONTROL)->State != 0, why);
 }
 
 // Every colony, New Earth first.
@@ -498,6 +640,7 @@ static void colonies(const Objectives *o)
         order(BUILDER, P_DROID, mines - droids - product(P_DROID)->Stock,
               droids + product(P_DROID)->Stock - 1,
               "Mines stand idle. Assign the droids there when they are done.");
+    expansion(o, list, n);
     // What the objectives want on New Earth.
     for (int i = 0; i < o->count; i++)
         for (int k = 0; o->subs[i].open && k < o->subs[i].count; k++) {
@@ -596,9 +739,10 @@ void Council_Compute(Council *c)
     *c = (Council){};
     Objectives_Compute(&o);
     research(&o);
-    hauling();
+    hauling(&o);
     orders(&o);
     colonies(&o);
+    report_hauls();
     // By advisor, each one's in the order asked.
     static Council sorted;
     sorted.count = 0;
@@ -636,7 +780,7 @@ static int lacks(const Council *c, const CouncilRequest *r)
 
 static bool can_approve(const Council *c, const CouncilRequest *r)
 {
-    return !r->by_hand && r->action != REQUEST_NOTE && lacks(c, r) < 0;
+    return !r->by_hand && r->action < REQUEST_REPORT && lacks(c, r) < 0;
 }
 
 bool Council_Toggle(Council *c, int i)
@@ -730,7 +874,7 @@ enum : int {
     TICK_X = LEFT + 60,
     TEXT_X = TICK_X + 12,
     HEAD_H = HUD_BAR_H + 6 + HUD_LINE + 4,  // the title and the credits
-    WHY_H = 2 * HUD_LINE + 6,
+    WHY_H = 2 * HUD_LINE + 3,
     BUTTON_W = 84,
     BUTTON_H = 15,
 };
@@ -789,7 +933,7 @@ static void draw_page(SDL_Renderer *r)
             Hud_Fill(TICK_X - 3, y - 2, RIGHT - TICK_X + 5, ROW_H, TRACK);
         if (i == 0 || q->advisor != q[-1].advisor)
             Hud_Text(LEFT, y, who[q->advisor], YELLOW);
-        const bool ours = !q->by_hand && q->action != REQUEST_NOTE;
+        const bool ours = !q->by_hand && q->action < REQUEST_REPORT;
         const bool can = ours && lacks(&page, q) < 0;
         if (ours) {
             Hud_Fill(TICK_X, y, 7, 7, can ? BLUE : GREY);
@@ -920,12 +1064,17 @@ void Council_Frame(void)
     for (int i = 0; i < page.count; i++) {
         const CouncilRequest *r = &page.requests[i];
         any |= r->approved;
+        if (r->action == REQUEST_REPORT)
+            continue;  // told with the rest; until then the hauls add up
         if (r->action == REQUEST_ROUTE)
             open |= r->approved || !told(&before, r);
         else if (!r->approved)
             open |= can_approve(&page, r) || !told(&before, r);
     }
-    if (open ? !hold_council() : !any)
+    const bool carry = open ? hold_council() : any;
+    for (int16_t i = 1; open && i <= ROUTE_SLOTS; i++)
+        Routes_HaulsReported(i);
+    if (!carry)
         return;
     Council_Carry(&page);
     Gfx_DrawCredits();
