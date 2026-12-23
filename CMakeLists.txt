@@ -111,6 +111,17 @@ add_executable(reunion src/main.c)
 target_link_libraries(reunion PRIVATE reunion_core)
 # On Windows a GUI program, without a console window.
 set_target_properties(reunion PROPERTIES WIN32_EXECUTABLE ON)
+# iPad: an app bundle. The game data goes into it when packaging (data/).
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(REUNION_IOS_BUNDLE_ID "org.reunionport.reunion" CACHE STRING "The iOS app's bundle identifier")
+    set_target_properties(reunion PROPERTIES
+        MACOSX_BUNDLE ON
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/src/platform/ios/Info.plist.in"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "${REUNION_IOS_BUNDLE_ID}"
+        MACOSX_BUNDLE_BUNDLE_NAME "Reunion"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+endif()
 if(EMSCRIPTEN)
     # The game's waiting loops stay as they are: Asyncify lets
     # timing_wait_retrace() return to the browser and resume (platform/timing.c).

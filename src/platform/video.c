@@ -115,6 +115,10 @@ bool vid_init(const char *title)
 #ifdef __EMSCRIPTEN__
     flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #endif
+#ifdef SDL_PLATFORM_IOS
+    // The iPad window always fills the screen, at the screen's pixel density.
+    flags |= SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#endif
     if (!SDL_CreateWindowAndRenderer(title, config.window_width, config.window_height, flags,
                                      &window, &renderer)) {
         SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Window: %s", SDL_GetError());
@@ -138,6 +142,10 @@ bool vid_init(const char *title)
         return false;
 #ifdef __EMSCRIPTEN__
     // Browsers allow full screen only from a click or a key.
+    config.display = CONFIG_WINDOWED;
+#endif
+#ifdef SDL_PLATFORM_IOS
+    // An iOS window always fills the screen; vid_apply_display is not used.
     config.display = CONFIG_WINDOWED;
 #endif
     if (config.display != CONFIG_WINDOWED)
@@ -242,6 +250,10 @@ void vid_apply_display(void)
 {
     if (!window)
         return;
+#ifdef SDL_PLATFORM_IOS
+    // The window always fills the screen.
+    return;
+#endif
 #ifdef __EMSCRIPTEN__
     // The page fills the browser's window, or the screen (Desktop).
     SDL_SetWindowFullscreen(window, config.display != CONFIG_WINDOWED);
@@ -271,6 +283,10 @@ void vid_apply_display(void)
 
 void vid_toggle_fullscreen(void)
 {
+#ifdef SDL_PLATFORM_IOS
+    // Alt+Enter on a hardware keyboard: the window stays as it is.
+    return;
+#endif
     config.display = config.display == CONFIG_WINDOWED ? last_fullscreen : CONFIG_WINDOWED;
     vid_apply_display();
     config_save();

@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "platform/autopilot.h"
+#include "platform/touch.h"
 #include "platform/video.h"
 
 enum : int {
@@ -119,15 +120,19 @@ static void key_down(const SDL_KeyboardEvent *e)
 
 void input_init(void)
 {
+    // Not on iOS: it would pop up the on-screen keyboard over the game;
+    // the four-finger tap opens it instead (platform/touch.c).
+#ifndef SDL_PLATFORM_IOS
     SDL_Renderer *renderer = vid_renderer();
     if (renderer)
         SDL_StartTextInput(SDL_GetRenderWindow(renderer));
+#endif
 }
 
 void input_pump(void)
 {
     SDL_Event e;
-    while (SDL_PollEvent(&e)) {
+    while (touch_poll_event(&e)) {
         switch (e.type) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -209,7 +214,7 @@ void input_release(void)
     queue_head = queue_count = 0;
     mouse.left = mouse.right = mouse.middle = 0;
     float x, y;
-    SDL_GetMouseState(&x, &y);
+    touch_mouse_state(&x, &y);
     set_position(x, y);
     shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
 }

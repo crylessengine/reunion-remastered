@@ -7,6 +7,7 @@
 #include "platform/input.h"
 #include "platform/panel.h"
 #include "platform/playerdir.h"
+#include "platform/touch.h"
 #include "platform/video.h"
 #include "platform/web.h"
 
@@ -450,7 +451,7 @@ bool importscreen_run(bool menu)
     vid_set_overlay(draw);
     while (running || thread) {
         SDL_Event e;
-        while (SDL_PollEvent(&e))
+        while (touch_poll_event(&e))
             handle(&e);
         take_dialog_result();
         if (thread && SDL_GetAtomicInt(&finished))

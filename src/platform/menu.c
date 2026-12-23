@@ -7,6 +7,7 @@
 #include "platform/importscreen.h"
 #include "platform/input.h"
 #include "platform/panel.h"
+#include "platform/touch.h"
 #include "platform/video.h"
 
 // Layout, in the panel's 320x240 space (platform/panel.h).
@@ -725,7 +726,7 @@ void menu_run(void)
     vid_set_overlay(menu_draw);
     while (shown) {
         SDL_Event e;
-        while (shown && SDL_PollEvent(&e))
+        while (shown && touch_poll_event(&e))
             menu_handle_event(&e);
         vid_present();
         SDL_Delay(15);

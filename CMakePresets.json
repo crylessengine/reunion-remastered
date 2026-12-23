@@ -46,6 +46,21 @@
       "inherits": "base",
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BUILD_TESTING": "OFF" }
+    },
+    {
+      "name": "ios",
+      "displayName": "iPad (iOS, arm64; needs macOS with Xcode)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "iOS",
+        "CMAKE_OSX_SYSROOT": "iphoneos",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "REUNION_EMBED_DATA_DIR": "OFF",
+        "FETCHCONTENT_TRY_FIND_PACKAGE_MODE": "NEVER"
+      }
     }
   ],
   "buildPresets": [
@@ -53,6 +68,7 @@
     { "name": "asan", "configurePreset": "asan" },
     { "name": "trap", "configurePreset": "trap" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "web", "configurePreset": "web" }
+    { "name": "web", "configurePreset": "web" },
+    { "name": "ios", "configurePreset": "ios" }
   ]
 }

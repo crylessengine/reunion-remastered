@@ -36,6 +36,7 @@
 #include "platform/menu.h"
 #include "platform/playerdir.h"
 #include "platform/timing.h"
+#include "platform/touch.h"
 #include "platform/video.h"
 #include "platform/web.h"
 
@@ -167,6 +168,17 @@ static bool find_data(void)
     char *imported = playerdir() ? import_data_dir(playerdir(), nullptr) : nullptr;
     bool found = use_data(imported);
     SDL_free(imported);
+#ifdef SDL_PLATFORM_IOS
+    // The iPad build carries the game data in its bundle (added when
+    // packaging).
+    const char *base = SDL_GetBasePath();
+    if (base) {
+        char *bundled = nullptr;
+        SDL_asprintf(&bundled, "%sdata", base);
+        found = found || use_data(bundled);
+        SDL_free(bundled);
+    }
+#endif
 #ifdef REUNION_DEFAULT_DATA_DIR
     found = found || use_data(REUNION_DEFAULT_DATA_DIR);
 #endif
@@ -439,6 +451,9 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return 1;
     }
+#ifdef SDL_PLATFORM_IOS
+    touch_init();
+#endif
     input_init();
     if (replay && !start_replay()) {
         vid_shutdown();
@@ -471,6 +486,15 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+#ifdef SDL_PLATFORM_IOS
+    // An iOS app does not exit: leaving the game (Exit to DOS, the menu's
+    // Quit) goes back to the start (credits/intro or title).
+    for (;;) {
+        play();
+        input_reset();
+        audio_shutdown();
+    }
+#else
     int result = play();
     config_save();  // the window's size
     audio_shutdown();
@@ -478,4 +502,5 @@ int main(int argc, char *argv[])
     vid_shutdown();
     SDL_Quit();
     return result;
+#endif
 }
