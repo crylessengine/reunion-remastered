@@ -44,6 +44,8 @@ void Hud_Box(int x, int y, int w, int h);
 void Hud_Arrow(int x, int y, bool left, Color c);
 void Hud_Tick(int x, int y, Color c);
 void Hud_Present(SDL_Renderer *r, uint8_t dim);
+// The canvas's first w columns, over the side column (platform/video.h).
+void Hud_PresentSide(SDL_Renderer *r, int w);
 
 // A window while the game stands still: opens it, shows a frame of it (in a
 // loop, with the events), and closes it.

@@ -1055,6 +1055,19 @@ void Council_Reset(void)
     page.count = 0;
 }
 
+int Council_HoursLeft(void)
+{
+    bool any = false;
+    for (Advisor a = 0; a < ADVISORS; a++)
+        any |= hired(a);
+    if (!improvements.council || !any)
+        return -1;
+    if (held >= 0 && week_now() > held)
+        return 0;
+    const int32_t days = (ds.Game_Year * 12 + ds.Game_Month) * 30 + ds.Game_Day;
+    return (WEEK - days % WEEK) * 24 - ds.Game_Hour;
+}
+
 void Council_Frame(void)
 {
     if (!improvements.council || autopilot_active())

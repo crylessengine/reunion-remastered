@@ -69,3 +69,6 @@ bool Council_TakesComplaints(void);
 void Council_Reset(void);
 // Holds the council when it is due (the main loop, while nothing else is on).
 void Council_Frame(void);
+// Hours to the next one, 0 when it only waits for the command centre; -1:
+// there is none to come (switched off, or nobody hired).
+int Council_HoursLeft(void);

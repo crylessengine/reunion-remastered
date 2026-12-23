@@ -335,6 +335,27 @@ static void test_complaints(void)
     CHECK(!Council_TakesComplaints());
 }
 
+static void test_hours_left(void)
+{
+    reset();
+    improvements = (Improvements){0};
+    Council_Reset();
+    ds.Game_Year = 2928;
+    ds.Game_Month = 7;
+    ds.Game_Day = 3;
+    ds.Game_Hour = 5;
+    hire(1, 2);
+    CHECK(Council_HoursLeft() == -1);
+    improvements.council = true;
+    const int left = Council_HoursLeft();
+    CHECK(left > 0 && left <= 7 * 24 && (left + 5) % 24 == 0);
+    ds.Game_Hour = 6;
+    CHECK(Council_HoursLeft() == left - 1);
+    for (int i = 0; i < 4; i++)
+        ds.Game_StaffHired[i] = 0;
+    CHECK(Council_HoursLeft() == -1);  // nobody to hold it
+}
+
 int main(int argc, char *argv[])
 {
     if (argc < 2 || !fs_init(argv[1])) {
@@ -342,6 +363,7 @@ int main(int argc, char *argv[])
         return 77;
     }
     test_developer();
+    test_hours_left();
     test_commander();
     test_builder();
     test_power();
