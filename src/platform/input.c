@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "platform/autopilot.h"
+#include "platform/ios/ios.h"
 #include "platform/touch.h"
 #include "platform/video.h"
 
@@ -135,6 +136,7 @@ void input_init(void)
 
 #ifdef SDL_PLATFORM_IOS
 static bool editing;
+static bool edit_low;  // the line is where a keyboard at the bottom would be
 
 // Starting again shows a keyboard the player has hidden.
 static void show_keyboard(void)
@@ -147,6 +149,9 @@ static void show_keyboard(void)
     SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
     SDL_StartTextInputWithProperties(window, props);
     SDL_DestroyProperties(props);
+    // iOS shows none next to a hardware keyboard, which may be out of reach.
+    if (ios_hardware_keyboard())
+        ios_keyboard_show(window, edit_low);
 }
 
 void input_edit_begin(int x, int y, int w)
@@ -162,6 +167,7 @@ void input_edit_begin(int x, int y, int w)
     SDL_Rect area = {(int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0)};
     SDL_SetTextInputArea(vid_window(), &area, 0);
     editing = true;
+    edit_low = y + 12 > VID_HEIGHT * 3 / 5;
     show_keyboard();
 }
 
@@ -170,6 +176,7 @@ void input_edit_end(void)
     if (!editing)
         return;
     editing = false;
+    ios_keyboard_hide();
     SDL_StopTextInput(vid_window());
 }
 #else

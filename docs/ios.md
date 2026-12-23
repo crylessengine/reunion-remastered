@@ -48,7 +48,8 @@ Touch controls (one finger stands for the left button):
   (a one-finger tap skips one scene).
 - three-finger tap: the port menu (F1).
 - four-finger tap: the on-screen keyboard. It opens by itself while the game
-  asks for a name, and a tap brings it back.
+  asks for a name, and a tap brings it back. While iOS knows of a hardware
+  keyboard it shows none; the game then shows one of its own.
 
 Leaving the app presses the quick-save key (F11): with the Autosave
 improvement on, the game is saved wherever a quick save works.
