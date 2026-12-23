@@ -539,6 +539,14 @@ int Objectives_FirstOpen(const Subchapter *s)
 
 // The first subchapter after `from` with something to do; with `waiting`
 // also one where only time has to pass.
+const Subchapter *Objectives_Completed(const Objectives *o)
+{
+    int n = 0;
+    while (n < o->count && o->subs[n].open && Objectives_FirstOpen(&o->subs[n]) == o->subs[n].count)
+        n++;
+    return n ? &o->subs[n - 1] : nullptr;
+}
+
 static int find(int from, bool waiting)
 {
     for (int i = from; i < out->count; i++) {
