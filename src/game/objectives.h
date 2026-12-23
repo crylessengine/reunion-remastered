@@ -79,3 +79,6 @@ void Objectives_OreName(int ore, char buf[16]);
 bool Objectives_StepDone(const ObjectiveStep *s);
 // The first step not done; s->count if the subchapter is complete.
 int Objectives_FirstOpen(const Subchapter *s);
+// The last subchapter complete with all before it (3.1 when 3.1 and 3.3 are
+// done but not 3.2); nullptr if the first isn't.
+const Subchapter *Objectives_Completed(const Objectives *o);

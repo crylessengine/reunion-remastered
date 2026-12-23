@@ -128,6 +128,19 @@ static void test_wars(void)
     CHECK(SDL_strlen(o.recap) > 0);
 }
 
+// The last subchapter done without a gap before it.
+static void test_completed(void)
+{
+    o = (Objectives){.count = 3};
+    for (int i = 0; i < 3; i++)
+        o.subs[i] = (Subchapter){.open = true, .count = 1, .steps = {{.have = i != 1, .need = 1}}};
+    CHECK(Objectives_Completed(&o) == &o.subs[0]);
+    o.subs[1].steps[0].have = 1;
+    CHECK(Objectives_Completed(&o) == &o.subs[2]);
+    o.subs[0].steps[0].have = 0;
+    CHECK(Objectives_Completed(&o) == nullptr);
+}
+
 // Ore that holds the building up: a step before the one that waits for it,
 // roughly where; the tip says exactly where.
 static void test_ore(void)
@@ -214,7 +227,7 @@ static void test_drawer(void)
     CHECK(Hints_Describe(buf, sizeof buf)[0] == '\0' && !Hints_Pointer(POINTER_PRESS, 1, 150));
     improvements.objectives = improvements.objective_timers = improvements.chapter_windows = true;
     Hints_Update(2000);
-    CHECK(says("1.1 Satellite (away)") && says("! Reach Jade 258d 08h"));
+    CHECK(says("OBJECTIVES (away)") && says("! Reach Jade 258d 08h"));
     // The game starts: the window, and after it the drawer.
     CHECK(Hints_WindowPending() && says("window: 1 A NEW HOME"));
     Hints_CloseWindow();
@@ -255,6 +268,7 @@ int main(void)
     test_satellite();
     test_deadline();
     test_wars();
+    test_completed();
     test_ore();
     test_texts();
     test_drawer();
