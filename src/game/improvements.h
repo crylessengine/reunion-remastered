@@ -55,6 +55,9 @@ typedef struct Improvements {
     // The game is saved as each chapter of the story starts, and the disk
     // screen's LOAD CHAPTER goes back to one (game/chapters.h).
     bool chapter_saves;
+    // Once a week the staff ask leave for what is pending, on one page
+    // (game/council.h).
+    bool council;
 } Improvements;
 
 extern Improvements improvements;

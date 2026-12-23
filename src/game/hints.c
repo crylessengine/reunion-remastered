@@ -3,7 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "game/dseg.h"
-#include "game/gfx.h"
+#include "game/hud.h"
 #include "game/improvements.h"
 #include "game/objectives.h"
 #include "game/options.h"
@@ -15,13 +15,11 @@
 // Everything is laid out in the game's own 320x200 pixels, with its font and
 // the frame of its status line.
 enum : int {
-    CHAR = 6,
-    LINE = 9,
+    CHAR = HUD_CHAR,
+    LINE = HUD_LINE,
     MENU_BOTTOM = 48,     // under the toolbar and the status line
-    BAR_H = 15,           // the status line's frame
-    BAR_Y = 33,           // where it is on the screen
-    BAR_END = 12,         // the pillars at its ends
-    FRAME = 3,
+    BAR_H = HUD_BAR_H,
+    FRAME = HUD_FRAME,
     PANEL_W = 196,
     COLS = 30,
     STEP_COLS = COLS - 2,  // after the box
@@ -45,18 +43,10 @@ enum : int {
 };
 enum : int { SCREEN_COMMAND = 1, SCREEN_SURFACE = 20, SCREEN_NONE = 0 };
 
-typedef struct Color {
-    uint8_t r, g, b;
-} Color;
-// The colours of the game's text, and a few beside them.
-static const Color BLUE = {60, 138, 227}, YELLOW = {200, 186, 0}, RED = {231, 69, 24},
-                   TEAL = {158, 207, 207}, GREEN = {72, 178, 96}, WHITE = {243, 243, 243},
-                   GREY = {104, 118, 130}, TRACK = {24, 56, 60}, BLACK = {0, 0, 0};
-
 static Objectives now;
 static bool have_now;
 static int32_t now_hours;
-static uint64_t computed_ms, clock_ms;
+static uint64_t computed_ms;
 static int16_t screen;        // the one the drawer was last seen on
 static bool out;              // pulled out, or on its way
 static bool centre_out;       // on the command centre, as the player left it
@@ -140,7 +130,7 @@ static void compute(uint64_t ms)
 
 void Hints_Update(uint64_t ms)
 {
-    clock_ms = ms;
+    Hud_ClockMs = ms;
     if (!(improvements.objectives || improvements.chapter_windows) || !Options_GameRunning()
         || !screen_allowed())
         return;
@@ -183,7 +173,7 @@ void Hints_CloseWindow(void)
 
 static bool showing_banner(void)
 {
-    return banner[0][0] && clock_ms - banner_ms < BANNER_MS;
+    return banner[0][0] && Hud_ClockMs - banner_ms < BANNER_MS;
 }
 
 // "7/20", "35%", or nothing for what is done at once.
@@ -199,34 +189,6 @@ static void progress(const ObjectiveStep *g, char *buf, size_t size)
 static void time_left(const ObjectiveTimer *t, char *buf, size_t size)
 {
     SDL_snprintf(buf, size, "%dd %02dh", t->hours / 24, t->hours % 24);
-}
-
-// The next line of s, at most `cols` characters, broken at a space.
-static const char *next_line(const char *s, char *line, size_t cols)
-{
-    size_t n = SDL_strlen(s);
-    if (n > cols) {
-        n = cols;
-        while (n > 0 && s[n] != ' ')
-            n--;
-        if (n == 0)
-            n = cols;
-    }
-    SDL_memcpy(line, s, n);
-    line[n] = '\0';
-    s += n;
-    while (*s == ' ')
-        s++;
-    return s;
-}
-
-static int lines(const char *s, size_t cols)
-{
-    char line[COLS + WINDOW_COLS];
-    int n = 0;
-    for (; *s; n++)
-        s = next_line(s, line, cols);
-    return n;
 }
 
 // The steps shown: all, or SHOWN of them around the one to do.
@@ -260,7 +222,7 @@ static int step_height(const ObjectiveStep *g)
     char buf[24];
     progress(g, buf, sizeof buf);
     size_t cols = STEP_COLS - (buf[0] ? SDL_strlen(buf) + 1 : 0);
-    return lines(g->text, cols) * LINE + (!Objectives_StepDone(g) && buf[0] ? 2 : 0);
+    return Hud_Lines(g->text, cols) * LINE + (!Objectives_StepDone(g) && buf[0] ? 2 : 0);
 }
 
 // Where the hint of the step to do is in the drawer, and its height.
@@ -275,7 +237,7 @@ static int hint_top(void)
 
 static int hint_height(void)
 {
-    return (hint_open() ? lines(hinted()->tip, STEP_COLS) : 1) * LINE + 2;
+    return (hint_open() ? Hud_Lines(hinted()->tip, STEP_COLS) : 1) * LINE + 2;
 }
 
 // The drawer's left edge.
@@ -361,154 +323,6 @@ const char *Hints_Describe(char *buf, int size)
     return buf;
 }
 
-// --- The canvas ----------------------------------------------------------------------
-
-// Drawn over the frame like the frame itself is. Alpha 0: the game shows.
-static uint32_t canvas[VID_HEIGHT][VID_WIDTH];
-static uint8_t light;  // the picture's own brightness: the drawer fades with it
-
-static uint8_t picture_light(void)
-{
-    int brightest = 0;
-    for (int i = 0; i < 256; i++)
-        for (int k = 0; k < 3; k++)
-            brightest = SDL_max(brightest, vid_palette[i][k] & 63);
-    return (uint8_t)(SDL_min(brightest, 60) * 255 / 60);
-}
-
-static void put(int x, int y, uint32_t argb)
-{
-    if (x >= 0 && x < VID_WIDTH && y >= 0 && y < VID_HEIGHT)
-        canvas[y][x] = argb;
-}
-
-static uint32_t argb(Color c)
-{
-    return 0xFF000000u | (uint32_t)(c.r * light / 255) << 16 | (uint32_t)(c.g * light / 255) << 8
-           | (uint32_t)(c.b * light / 255);
-}
-
-// The game's own pixel at (x, y), as the screen shows it.
-static uint32_t of_screen(int x, int y)
-{
-    const uint8_t *c = vid_palette[vid_screen[y][x]];
-    uint32_t v = 0xFF;
-    for (int k = 0; k < 3; k++)
-        v = v << 8 | (uint32_t)((c[k] & 63) * 255 / 63);
-    return v;
-}
-
-static void fill(int x, int y, int w, int h, Color c)
-{
-    for (int j = y; j < y + h; j++)
-        for (int i = x; i < x + w; i++)
-            put(i, j, argb(c));
-}
-
-// The game's font; a glyph's pixels are 0, 1 (the letter) and 2 (its shade).
-static void text(int x, int y, const char *s, Color c)
-{
-    const Color shade = {(uint8_t)(c.r * 5 / 8), (uint8_t)(c.g * 3 / 4), (uint8_t)(c.b * 13 / 16)};
-    for (; *s; s++, x += CHAR) {
-        const uint8_t *g = ds.Gfx_Charset + gfx_glyph_offset(gfx_text_glyph((uint8_t)*s));
-        for (int j = 0; *s != ' ' && j < 8; j++)
-            for (int i = 0; i < CHAR; i++) {
-                uint8_t v = g[j * 320 + i];
-                if (v)
-                    put(x + i, y + j, argb(v == 1 ? c : shade));
-            }
-    }
-}
-
-static void text_right(int x, int y, const char *s, Color c)
-{
-    text(x - (int)SDL_strlen(s) * CHAR, y, s, c);
-}
-
-static void text_centered(int x, int y, const char *s, Color c)
-{
-    text(x - (int)SDL_strlen(s) * CHAR / 2, y, s, c);
-}
-
-// Wrapped text; the y after it.
-static int wrapped(int x, int y, const char *s, size_t cols, Color c)
-{
-    while (*s) {
-        char line[WINDOW_COLS + 1];
-        s = next_line(s, line, cols);
-        text(x, y, line, c);
-        y += LINE;
-    }
-    return y;
-}
-
-// The status line's frame, `w` wide, with a title.
-static void title_bar(int x, int y, int w, const char *title)
-{
-    for (int j = 0; j < BAR_H; j++)
-        for (int i = 0; i < w; i++) {
-            int from = i < BAR_END ? i : i >= w - BAR_END ? VID_WIDTH - (w - i) : BAR_END + 8;
-            bool inside = i >= BAR_END && i < w - BAR_END && j >= FRAME && j < BAR_H - FRAME;
-            put(x + i, y + j, inside ? argb(BLACK) : of_screen(from, BAR_Y + j));
-        }
-    text(x + BAR_END + 4, y + 4, title, BLUE);
-}
-
-// A black box in a frame like the status line's.
-static void box(int x, int y, int w, int h)
-{
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++) {
-            int in = SDL_min(SDL_min(i, w - 1 - i), SDL_min(j, h - 1 - j));
-            bool low = in == j || in == i;  // lit from above
-            int line = low ? in : BAR_H - 1 - in;
-            put(x + i, y + j, in >= FRAME ? argb(BLACK) : of_screen(BAR_END + 8, BAR_Y + line));
-        }
-}
-
-static void arrow(int x, int y, bool left, Color c)
-{
-    for (int i = 0; i < 4; i++)
-        for (int k = 0; k < 2; k++) {
-            int dx = left ? i + k : 4 - i - k;
-            put(x + dx, y + 3 - i, argb(c));
-            put(x + dx, y + 3 + i, argb(c));
-        }
-}
-
-static void tick_mark(int x, int y, Color c)
-{
-    static const int8_t up[7] = {2, 1, 0, 1, 2, 3, 4};  // above the lowest point
-    for (int i = 0; i < 7; i++) {
-        put(x + i, y + 5 - up[i], argb(c));
-        put(x + i, y + 6 - up[i], argb(c));
-    }
-}
-
-static void present_canvas(SDL_Renderer *r, uint8_t dim)
-{
-    int w, h;
-    SDL_RendererLogicalPresentation lp;
-    SDL_GetRenderLogicalPresentation(r, &w, &h, &lp);
-    SDL_SetRenderLogicalPresentation(r, VID_WIDTH, VID_WIDTH * 3 / 4, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    if (dim) {
-        SDL_SetRenderDrawColor(r, 0, 0, 0, dim);
-        SDL_RenderFillRect(r, nullptr);
-    }
-    SDL_Surface *surface = SDL_CreateSurfaceFrom(VID_WIDTH, VID_HEIGHT, SDL_PIXELFORMAT_ARGB8888,
-                                                 canvas, sizeof canvas[0]);
-    SDL_Texture *t = SDL_CreateTextureFromSurface(r, surface);
-    if (t) {
-        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(t, SDL_SCALEMODE_PIXELART);
-        SDL_RenderTexture(r, t, nullptr, nullptr);
-        SDL_DestroyTexture(t);
-    }
-    SDL_DestroySurface(surface);
-    SDL_SetRenderLogicalPresentation(r, w, h, lp);
-}
-
 // --- The drawer -----------------------------------------------------------------------
 
 static void upper(char *dst, const char *src, size_t size)
@@ -529,18 +343,18 @@ static int draw_timer(const ObjectiveTimer *t, int x, int y, int right)
     char buf[24];
     bool late = is_late(t);
     Color c = late ? RED : YELLOW;
-    if (late && clock_ms / 400 % 2)
+    if (late && Hud_ClockMs / 400 % 2)
         c = (Color){160, 40, 16};
     // A clock.
-    fill(x, y, 7, 7, c);
-    fill(x + 1, y + 1, 5, 5, BLACK);
-    fill(x + 3, y + 1, 1, 3, c);
-    fill(x + 3, y + 3, 2, 1, c);
-    text(x + 2 * CHAR, y, t->text, late ? RED : YELLOW);
+    Hud_Fill(x, y, 7, 7, c);
+    Hud_Fill(x + 1, y + 1, 5, 5, BLACK);
+    Hud_Fill(x + 3, y + 1, 1, 3, c);
+    Hud_Fill(x + 3, y + 3, 2, 1, c);
+    Hud_Text(x + 2 * CHAR, y, t->text, late ? RED : YELLOW);
     time_left(t, buf, sizeof buf);
-    text_right(right, y, buf, c);
-    fill(x, y + 9, right - x, 2, TRACK);
-    fill(x, y + 9, SDL_max((right - x) * t->hours / t->span, 1), 2, c);
+    Hud_TextRight(right, y, buf, c);
+    Hud_Fill(x, y + 9, right - x, 2, TRACK);
+    Hud_Fill(x, y + 9, SDL_max((right - x) * t->hours / t->span, 1), 2, c);
     return y + TIMER_H;
 }
 
@@ -550,20 +364,20 @@ static int draw_step(const ObjectiveStep *g, bool first, int x, int y, int right
     bool is_done = Objectives_StepDone(g);
     Color c = is_done ? GREY : first ? WHITE : BLUE;
     if (is_done) {
-        tick_mark(x, y, GREEN);
+        Hud_Tick(x, y, GREEN);
     } else {
-        fill(x, y, 7, 7, first ? YELLOW : BLUE);
+        Hud_Fill(x, y, 7, 7, first ? YELLOW : BLUE);
         if (!first)
-            fill(x + 1, y + 1, 5, 5, BLACK);
+            Hud_Fill(x + 1, y + 1, 5, 5, BLACK);
     }
     progress(g, buf, sizeof buf);
     size_t cols = STEP_COLS - (buf[0] ? SDL_strlen(buf) + 1 : 0);
-    text_right(right, y, buf, is_done ? GREY : first ? YELLOW : BLUE);
-    y = wrapped(x + 2 * CHAR, y, g->text, cols, c);
+    Hud_TextRight(right, y, buf, is_done ? GREY : first ? YELLOW : BLUE);
+    y = Hud_Wrapped(x + 2 * CHAR, y, g->text, cols, c);
     if (!is_done && buf[0]) {
         int full = right - x - 2 * CHAR;
-        fill(x + 2 * CHAR, y - 1, full, 1, TRACK);
-        fill(x + 2 * CHAR, y - 1, (int)((int64_t)full * g->have / g->need), 1, YELLOW);
+        Hud_Fill(x + 2 * CHAR, y - 1, full, 1, TRACK);
+        Hud_Fill(x + 2 * CHAR, y - 1, (int)((int64_t)full * g->have / g->need), 1, YELLOW);
         y += 2;
     }
     return y;
@@ -572,12 +386,12 @@ static int draw_step(const ObjectiveStep *g, bool first, int x, int y, int right
 // A button with a plus, or a minus and the hint.
 static void draw_hint(int x, int y)
 {
-    fill(x, y, 7, 7, TEAL);
-    fill(x + 1, y + 1, 5, 5, BLACK);
-    fill(x + 2, y + 3, 3, 1, TEAL);
+    Hud_Fill(x, y, 7, 7, TEAL);
+    Hud_Fill(x + 1, y + 1, 5, 5, BLACK);
+    Hud_Fill(x + 2, y + 3, 3, 1, TEAL);
     if (!hint_open())
-        fill(x + 3, y + 2, 1, 3, TEAL);
-    wrapped(x + 2 * CHAR, y, hint_open() ? hinted()->tip : "Hint", STEP_COLS, TEAL);
+        Hud_Fill(x + 3, y + 2, 1, 3, TEAL);
+    Hud_Wrapped(x + 2 * CHAR, y, hint_open() ? hinted()->tip : "Hint", STEP_COLS, TEAL);
 }
 
 static void draw_panel(void)
@@ -588,9 +402,9 @@ static void draw_panel(void)
     char title[48], name[40];
     upper(name, s->title, sizeof name);
     SDL_snprintf(title, sizeof title, "%s %s", s->number, name);
-    title_bar(left, MENU_BOTTOM, PANEL_W, title);
-    arrow(right - 14, MENU_BOTTOM + 4, true, BLUE);
-    box(left, MENU_BOTTOM + BAR_H, PANEL_W, VID_HEIGHT - MENU_BOTTOM - BAR_H);
+    Hud_TitleBar(left, MENU_BOTTOM, PANEL_W, title);
+    Hud_Arrow(right - 14, MENU_BOTTOM + 4, true, BLUE);
+    Hud_Box(left, MENU_BOTTOM + BAR_H, PANEL_W, VID_HEIGHT - MENU_BOTTOM - BAR_H);
 
     int y = PANEL_TOP;
     const int bottom = VID_HEIGHT - FRAME - LINE;
@@ -610,18 +424,18 @@ static void draw_panel(void)
 static void draw_handle(void)
 {
     bool late = timers_shown() && is_late(&now.timers[0]);
-    box(-FRAME, HANDLE_Y, HANDLE_W + FRAME, HANDLE_H);
-    arrow(0, HANDLE_Y + HANDLE_H / 2 - 4, false,
-          !late ? YELLOW : clock_ms / 400 % 2 ? RED : (Color){160, 40, 16});
+    Hud_Box(-FRAME, HANDLE_Y, HANDLE_W + FRAME, HANDLE_H);
+    Hud_Arrow(0, HANDLE_Y + HANDLE_H / 2 - 4, false,
+          !late ? YELLOW : Hud_ClockMs / 400 % 2 ? RED : (Color){160, 40, 16});
 }
 
 static void draw_banner(void)
 {
     int w = (int)SDL_max(SDL_strlen(banner[0]), SDL_strlen(banner[1])) * CHAR + 2 * MARGIN;
     int x = (VID_WIDTH - w) / 2, y = MENU_BOTTOM + 4;
-    box(x, y, w, banner[1][0] ? 28 : 18);
-    text_centered(VID_WIDTH / 2, y + 6, banner[0], GREEN);
-    text_centered(VID_WIDTH / 2, y + 16, banner[1], TEAL);
+    Hud_Box(x, y, w, banner[1][0] ? 28 : 18);
+    Hud_TextCentered(VID_WIDTH / 2, y + 6, banner[0], GREEN);
+    Hud_TextCentered(VID_WIDTH / 2, y + 16, banner[1], TEAL);
 }
 
 static void draw(SDL_Renderer *r)
@@ -629,25 +443,25 @@ static void draw(SDL_Renderer *r)
     Hints_Update(SDL_GetTicks());
     if (vid_mode() != VID_MODE_13H || !visible())
         return;
-    light = picture_light();
-    if (light == 0)
+    Hud_Light = Hud_PictureLight();
+    if (Hud_Light == 0)
         return;
-    SDL_memset(canvas, 0, sizeof canvas);
+    Hud_Clear();
     if (shown > 0)
         draw_panel();
     else
         draw_handle();
     if (showing_banner())
         draw_banner();
-    present_canvas(r, 0);
+    Hud_Present(r, 0);
 }
 
 // --- The window of a new chapter -----------------------------------------------------
 
 static void draw_window(SDL_Renderer *r)
 {
-    SDL_memset(canvas, 0, sizeof canvas);
-    light = 255;
+    Hud_Clear();
+    Hud_Light = 255;
     // The subchapters done and the one to do: what comes is not given away.
     const Subchapter *listed[OBJECTIVES_SUBS];
     int n = 0;
@@ -655,85 +469,32 @@ static void draw_window(SDL_Renderer *r)
         if (i == now.current || Objectives_FirstOpen(&now.subs[i]) == now.subs[i].count)
             listed[n++] = &now.subs[i];
     const int rows = (n + 1) / 2;
-    const int h = BAR_H + 6 + (lines(now.recap, WINDOW_COLS) + lines(now.intro, WINDOW_COLS)) * LINE
+    const int h = BAR_H + 6 + (Hud_Lines(now.recap, WINDOW_COLS) + Hud_Lines(now.intro, WINDOW_COLS)) * LINE
                   + 2 * LINE + 8 + now.timer_count * TIMER_H + rows * LINE + 20;
     const int left = (VID_WIDTH - WINDOW_W) / 2, x = left + MARGIN, right = left + WINDOW_W - MARGIN;
     int y = SDL_max((VID_HEIGHT - h) / 2, 0);
     char buf[64];
     SDL_snprintf(buf, sizeof buf, "CHAPTER %d: %s", now.number, now.chapter);
-    title_bar(left, y, WINDOW_W, buf);
-    box(left, y + BAR_H, WINDOW_W, h - BAR_H);
+    Hud_TitleBar(left, y, WINDOW_W, buf);
+    Hud_Box(left, y + BAR_H, WINDOW_W, h - BAR_H);
     const int foot = y + h - 13;
     y += BAR_H + 6;
-    text(x, y, "The story so far", YELLOW);
-    y = wrapped(x, y + LINE, now.recap, WINDOW_COLS, TEAL) + 4;
-    text(x, y, "Now", YELLOW);
-    y = wrapped(x, y + LINE, now.intro, WINDOW_COLS, WHITE) + 4;
+    Hud_Text(x, y, "The story so far", YELLOW);
+    y = Hud_Wrapped(x, y + LINE, now.recap, WINDOW_COLS, TEAL) + 4;
+    Hud_Text(x, y, "Now", YELLOW);
+    y = Hud_Wrapped(x, y + LINE, now.intro, WINDOW_COLS, WHITE) + 4;
     for (int i = 0; i < now.timer_count; i++)
         y = draw_timer(&now.timers[i], x, y, right);
     for (int i = 0; i < n; i++) {
         const Subchapter *s = listed[i];
         bool is_done = Objectives_FirstOpen(s) == s->count;
         int at = x + i / rows * (WINDOW_W / 2), row = y + i % rows * LINE;
-        text(at, row, s->number, is_done ? GREEN : YELLOW);
-        text(at + 5 * CHAR, row, s->title, is_done ? GREY : BLUE);
+        Hud_Text(at, row, s->number, is_done ? GREEN : YELLOW);
+        Hud_Text(at + 5 * CHAR, row, s->title, is_done ? GREY : BLUE);
     }
-    text_centered(VID_WIDTH / 2, foot, "Click or press a key to go on",
-                  clock_ms / 600 % 2 ? YELLOW : GREY);
-    present_canvas(r, 130);
-}
-
-// Events of an open window: false when it closes. The left button's press goes
-// to *x, *y in the game's pixels (else -1), a key to *key.
-static bool window_event(const SDL_Event *e, float *x, float *y, SDL_Keycode *key)
-{
-    *x = *y = -1;
-    *key = 0;
-    switch (e->type) {
-    case SDL_EVENT_QUIT:
-    case SDL_EVENT_WINDOW_CLOSE_REQUESTED: {
-        SDL_Event again = *e;  // for the game
-        SDL_PushEvent(&again);
-        return false;
-    }
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        SDL_RenderCoordinatesFromWindow(vid_renderer(), e->button.x, e->button.y, x, y);
-        *y /= 1.2f;
-        break;
-    case SDL_EVENT_KEY_DOWN:
-        if (!e->key.repeat)
-            *key = e->key.key;
-        break;
-    case SDL_EVENT_WINDOW_RESIZED:
-    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
-        vid_window_event(e);
-        break;
-    default:
-        break;
-    }
-    return true;
-}
-
-static void open_window(void (*draw_it)(SDL_Renderer *))
-{
-    window_ms = clock_ms = SDL_GetTicks();
-    SDL_ShowCursor();
-    vid_set_overlay(draw_it);
-}
-
-static void show_window(void)
-{
-    clock_ms = SDL_GetTicks();
-    vid_present();
-    SDL_Delay(15);
-}
-
-static void close_window(void)
-{
-    vid_set_overlay(nullptr);
-    SDL_HideCursor();
-    input_release();  // leaves no click or key for the game
-    vid_present();
+    Hud_TextCentered(VID_WIDTH / 2, foot, "Click or press a key to go on",
+                  Hud_ClockMs / 600 % 2 ? YELLOW : GREY);
+    Hud_Present(r, 130);
 }
 
 // At a retrace of the game: holds it, as the port menu does, while the window
@@ -741,20 +502,21 @@ static void close_window(void)
 static void hold(void)
 {
     if (!Hints_WindowPending() || vid_mode() != VID_MODE_13H || ds.TextFile_InputActive
-        || picture_light() < 255)
+        || Hud_PictureLight() < 255)
         return;
-    open_window(draw_window);
+    Hud_OpenWindow(draw_window);
+    window_ms = SDL_GetTicks();
     while (window_pending) {
         SDL_Event e;
         float x, y;
         SDL_Keycode key;
         while (window_pending && SDL_PollEvent(&e))
-            if (!window_event(&e, &x, &y, &key)
+            if (!Hud_WindowEvent(&e, &x, &y, &key)
                 || ((x >= 0 || key) && SDL_GetTicks() - window_ms >= WINDOW_MIN_MS))
                 Hints_CloseWindow();
-        show_window();
+        Hud_ShowWindow();
     }
-    close_window();
+    Hud_CloseWindow();
 }
 
 // --- Choosing ---------------------------------------------------------------------------
@@ -774,25 +536,25 @@ static int choice_y(void)
 
 static void draw_choice(SDL_Renderer *r)
 {
-    SDL_memset(canvas, 0, sizeof canvas);
-    light = 255;
+    Hud_Clear();
+    Hud_Light = 255;
     const int left = (VID_WIDTH - CHOICE_W) / 2, x = left + MARGIN, right = left + CHOICE_W - MARGIN;
     int y = choice_y();
-    title_bar(left, y, CHOICE_W, choice.title);
+    Hud_TitleBar(left, y, CHOICE_W, choice.title);
     y += BAR_H;
-    box(left, y, CHOICE_W, choice.count * CHOICE_H + 9 + BAR_H);
+    Hud_Box(left, y, CHOICE_W, choice.count * CHOICE_H + 9 + BAR_H);
     y += 7;
     for (int i = 0; i < choice.count; i++, y += CHOICE_H) {
         const HintsChoice *c = &choice.list[i];
         char number[8];
         SDL_snprintf(number, sizeof number, "%d", i + 1);
-        fill(left + FRAME, y + 11, CHOICE_W - 2 * FRAME, 1, TRACK);
-        text(x, y, number, c->enabled ? YELLOW : GREY);
-        text(x + 3 * CHAR, y, c->title, c->enabled ? BLUE : GREY);
-        text_right(right, y, c->note, c->enabled ? TEAL : GREY);
+        Hud_Fill(left + FRAME, y + 11, CHOICE_W - 2 * FRAME, 1, TRACK);
+        Hud_Text(x, y, number, c->enabled ? YELLOW : GREY);
+        Hud_Text(x + 3 * CHAR, y, c->title, c->enabled ? BLUE : GREY);
+        Hud_TextRight(right, y, c->note, c->enabled ? TEAL : GREY);
     }
-    text_centered(VID_WIDTH / 2, y, "Click beside to cancel", GREY);
-    present_canvas(r, 130);
+    Hud_TextCentered(VID_WIDTH / 2, y, "Click beside to cancel", GREY);
+    Hud_Present(r, 130);
 }
 
 int Hints_Choose(const char *title, const HintsChoice *list, int count)
@@ -802,13 +564,13 @@ int Hints_Choose(const char *title, const HintsChoice *list, int count)
     choice.count = count;
     int result = -1;
     const int left = (VID_WIDTH - CHOICE_W) / 2, top = choice_y();
-    open_window(draw_choice);
-    for (bool open = true; open; show_window()) {
+    Hud_OpenWindow(draw_choice);
+    for (bool open = true; open; Hud_ShowWindow()) {
         SDL_Event e;
         while (open && SDL_PollEvent(&e)) {
             float x, y;
             SDL_Keycode key;
-            open = window_event(&e, &x, &y, &key) && key != SDLK_ESCAPE;
+            open = Hud_WindowEvent(&e, &x, &y, &key) && key != SDLK_ESCAPE;
             int i = key >= SDLK_1 && key <= SDLK_9 ? (int)(key - SDLK_1) : -1;
             if (x >= 0 || y >= 0) {
                 int first = top + BAR_H + 4;
@@ -824,7 +586,7 @@ int Hints_Choose(const char *title, const HintsChoice *list, int count)
             }
         }
     }
-    close_window();
+    Hud_CloseWindow();
     return result;
 }
 

@@ -21,6 +21,8 @@ typedef struct ObjectiveStep {
     int32_t have, need;  // done when have >= need
     bool percent;        // have is per cent
     bool wait;           // nothing to do but let time pass
+    int product;         // it researches (percent) or builds this product; 0 none
+    int building;        // it builds this kind on New Earth; 0 none
 } ObjectiveStep;
 
 typedef struct Subchapter {

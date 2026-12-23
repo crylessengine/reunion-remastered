@@ -43,6 +43,9 @@ const SwitchInfo Improvements_List[] = {
     {"chapter_saves", "Chapter saves",
      "Saved as each chapter starts; LOAD CHAPTER on the disk screen.",
      &improvements.chapter_saves},
+    {"council", "Weekly council",
+     "Your staff report each week, and do what you approve.",
+     &improvements.council},
 };
 
 const int Improvements_Count = (int)SDL_arraysize(Improvements_List);
