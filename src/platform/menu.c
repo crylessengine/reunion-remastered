@@ -728,6 +728,15 @@ void menu_draw(SDL_Renderer *r)
     panel_end(r);
 }
 
+const char *menu_opened_by(void)
+{
+#ifdef SDL_PLATFORM_IOS
+    return "3-finger tap";
+#else
+    return "F1";
+#endif
+}
+
 void menu_run(void)
 {
     menu_open();
