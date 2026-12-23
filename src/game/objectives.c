@@ -602,12 +602,8 @@ void Objectives_Compute(Objectives *o)
     compute[o->number - 1]();
     if (o->current >= 0 && !o->subs[o->current].open)
         o->current = -1;
-    bool urgent = o->current >= 0;
-    if (!urgent)
+    if (o->current < 0)
         o->current = find(0, false);
     if (o->current < 0)
         o->current = find(0, true);
-    o->next = o->current < 0 ? -1 : find(urgent ? 0 : o->current + 1, false);
-    if (o->next == o->current)
-        o->next = -1;
 }

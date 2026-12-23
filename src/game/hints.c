@@ -27,12 +27,13 @@ enum : int {
     COLS = 30,
     STEP_COLS = COLS - 2,  // after the box
     MARGIN = 8,
+    PANEL_TOP = MENU_BOTTOM + BAR_H + 6,  // the drawer's first line
     TIMER_H = 13,
     SHOWN = 6,            // steps in the list
     TIMERS_SHOWN = 2,
     HANDLE_W = 9,
-    HANDLE_H = 36,
-    HANDLE_Y = 106,
+    HANDLE_H = 31,
+    HANDLE_Y = 140,       // below the build menu of the planet screen
     EDGE = 5,             // a swipe starts this close to the edge
     SWIPE = 8,            // a shorter move is a click
     SLIDE_MS = 220,       // the whole way
@@ -69,6 +70,7 @@ static struct {
 } drag;
 static char banner[2][48];    // the subchapter finished last, and what follows
 static uint64_t banner_ms;
+static char hint_for[40];     // the step whose hint the player has opened
 static bool window_pending;   // a new chapter's window
 static uint64_t window_ms;
 static bool show_chapter;     // of the game just loaded
@@ -240,6 +242,43 @@ static int timers_shown(void)
     return SDL_min(now.timer_count, TIMERS_SHOWN);
 }
 
+// Hints may give the story away (whom to hire): only the step to do has one,
+// and it opens on a click.
+static const ObjectiveStep *hinted(void)
+{
+    const Subchapter *s = current();
+    int open = Objectives_FirstOpen(s);
+    return open < s->count && s->steps[open].tip[0] ? &s->steps[open] : nullptr;
+}
+
+static bool hint_open(void)
+{
+    return hinted() && SDL_strcmp(hint_for, hinted()->text) == 0;
+}
+
+static int step_height(const ObjectiveStep *g)
+{
+    char buf[24];
+    progress(g, buf, sizeof buf);
+    size_t cols = STEP_COLS - (buf[0] ? SDL_strlen(buf) + 1 : 0);
+    return lines(g->text, cols) * LINE + (!Objectives_StepDone(g) && buf[0] ? 2 : 0);
+}
+
+// Where the hint of the step to do is in the drawer, and its height.
+static int hint_top(void)
+{
+    const Subchapter *s = current();
+    int y = PANEL_TOP + timers_shown() * TIMER_H;
+    for (int i = first_shown(); i <= Objectives_FirstOpen(s); i++)
+        y += step_height(&s->steps[i]);
+    return y;
+}
+
+static int hint_height(void)
+{
+    return (hint_open() ? lines(hinted()->tip, STEP_COLS) : 1) * LINE + 2;
+}
+
 // The drawer's left edge.
 static int panel_x(void)
 {
@@ -287,6 +326,9 @@ bool Hints_Pointer(PointerPhase phase, float x, float y)
             pull(out ? moved > -PANEL_W / 5 : moved > PANEL_W / 6);
         else if (out ? y < MENU_BOTTOM + BAR_H + 3 : drag.handle)
             pull(!out);
+        else if (out && hinted() && y >= hint_top() - step_height(hinted())  // the step too
+                 && y < hint_top() + hint_height())
+            SDL_strlcpy(hint_for, hint_open() ? "" : hinted()->text, sizeof hint_for);
     }
     return true;
 }
@@ -313,6 +355,8 @@ const char *Hints_Describe(char *buf, int size)
         progress(&s->steps[i], p, sizeof p);
         ADD("[%c] %s%s%s\n", Objectives_StepDone(&s->steps[i]) ? 'x' : ' ', s->steps[i].text,
             p[0] ? " " : "", p);
+        if (&s->steps[i] == hinted())
+            ADD("%s\n", hint_open() ? hinted()->tip : "+ Hint");
     }
 #undef ADD
     return buf;
@@ -526,6 +570,17 @@ static int draw_step(const ObjectiveStep *g, bool first, int x, int y, int right
     return y;
 }
 
+// A button with a plus, or a minus and the hint.
+static void draw_hint(int x, int y)
+{
+    fill(x, y, 7, 7, TEAL);
+    fill(x + 1, y + 1, 5, 5, BLACK);
+    fill(x + 2, y + 3, 3, 1, TEAL);
+    if (!hint_open())
+        fill(x + 3, y + 2, 1, 3, TEAL);
+    wrapped(x + 2 * CHAR, y, hint_open() ? hinted()->tip : "Hint", STEP_COLS, TEAL);
+}
+
 static void draw_panel(void)
 {
     const Subchapter *s = current();
@@ -538,22 +593,17 @@ static void draw_panel(void)
     arrow(right - 14, MENU_BOTTOM + 4, true, BLUE);
     box(left, MENU_BOTTOM + BAR_H, PANEL_W, VID_HEIGHT - MENU_BOTTOM - BAR_H);
 
-    int y = MENU_BOTTOM + BAR_H + 6;
+    int y = PANEL_TOP;
     const int bottom = VID_HEIGHT - FRAME - LINE;
     for (int i = 0; i < timers_shown(); i++)
         y = draw_timer(&now.timers[i], x, y, right);
     int from = first_shown();
     for (int i = from; i < SDL_min(s->count, from + SHOWN) && y <= bottom; i++) {
         y = draw_step(&s->steps[i], i == open, x, y, right);
-        if (i == open)
-            y = wrapped(x, y, s->steps[i].tip, COLS, TEAL) + 2;
-    }
-    if (now.next >= 0 && y <= bottom) {
-        const Subchapter *n = &now.subs[now.next];
-        char line[COLS + 1];
-        SDL_snprintf(line, sizeof line, "Next: %s %s", n->number,
-                     n->title);
-        text(x, bottom, line, GREY);
+        if (i == open && hinted()) {
+            draw_hint(x, hint_top());
+            y = hint_top() + hint_height();
+        }
     }
 }
 
@@ -599,7 +649,13 @@ static void draw_window(SDL_Renderer *r)
 {
     SDL_memset(canvas, 0, sizeof canvas);
     light = 255;
-    const int rows = (now.count + 1) / 2;
+    // The subchapters done and the one to do: what comes is not given away.
+    const Subchapter *listed[OBJECTIVES_SUBS];
+    int n = 0;
+    for (int i = 0; i <= now.current; i++)
+        if (i == now.current || Objectives_FirstOpen(&now.subs[i]) == now.subs[i].count)
+            listed[n++] = &now.subs[i];
+    const int rows = (n + 1) / 2;
     const int h = BAR_H + 6 + (lines(now.recap, WINDOW_COLS) + lines(now.intro, WINDOW_COLS)) * LINE
                   + 2 * LINE + 8 + now.timer_count * TIMER_H + rows * LINE + 20;
     const int left = (VID_WIDTH - WINDOW_W) / 2, x = left + MARGIN, right = left + WINDOW_W - MARGIN;
@@ -616,8 +672,8 @@ static void draw_window(SDL_Renderer *r)
     y = wrapped(x, y + LINE, now.intro, WINDOW_COLS, WHITE) + 4;
     for (int i = 0; i < now.timer_count; i++)
         y = draw_timer(&now.timers[i], x, y, right);
-    for (int i = 0; i < now.count; i++) {
-        const Subchapter *s = &now.subs[i];
+    for (int i = 0; i < n; i++) {
+        const Subchapter *s = listed[i];
         bool is_done = Objectives_FirstOpen(s) == s->count;
         int at = x + i / rows * (WINDOW_W / 2), row = y + i % rows * LINE;
         text(at, row, s->number, is_done ? GREEN : YELLOW);

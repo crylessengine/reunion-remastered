@@ -45,7 +45,6 @@ typedef struct Objectives {
     int count;
     Subchapter subs[OBJECTIVES_SUBS];
     int current;     // in subs: the one to work on; -1 none
-    int next;        // the one after it; -1 none
     int timer_count;
     ObjectiveTimer timers[OBJECTIVES_TIMERS];  // the soonest first
 } Objectives;

@@ -176,6 +176,17 @@ static void test_drawer(void)
     CHECK(Hints_WindowPending() && says("window: 1 A NEW HOME"));
     Hints_CloseWindow();
     CHECK(!Hints_WindowPending() && says("[ ] Hire a developer") && !says("(away)"));
+    // The hint opens and closes on a click, and the next step's is closed.
+    CHECK(says("+ Hint") && !says("Dempsey"));
+    const float hint = 1.2f * (48 + 15 + 6 + 13 + 9 + 4);
+    swipe(30, 30, hint);
+    CHECK(says("Dempsey") && !says("+ Hint"));
+    swipe(30, 30, hint);
+    CHECK(says("+ Hint"));
+    swipe(30, 30, hint);
+    ds.Game_StaffHired[3] = 2;
+    Hints_Update(2500);
+    CHECK(says("[x] Hire a developer") && says("+ Hint"));
     swipe(150, 60, 150);
     CHECK(says("(away)"));
     CHECK(!Hints_Pointer(POINTER_PRESS, 100, 150));  // the game's
@@ -186,7 +197,7 @@ static void test_drawer(void)
     CHECK(!Hints_Pointer(POINTER_PRESS, 100, 30));   // the toolbar
     swipe(100, 100, 65);                             // the title
     CHECK(says("(away)"));
-    swipe(4, 4, 145);                                // the handle
+    swipe(4, 4, 186);                                // the handle
     CHECK(!says("(away)"));
     improvements.objective_timers = false;
     Hints_Update(3000);

@@ -184,7 +184,8 @@ Changes to the game's design, all on unless you switch them off:
   five chapters of numbered subchapters. They wait in a drawer at the left:
   swipe or drag from the edge, or click the handle, to pull it out; swipe
   back or click its title to put it away. The targets are the
-  [walkthrough](docs/walkthrough.md)'s, so they tell how the story goes on.
+  [walkthrough](docs/walkthrough.md)'s. What gives more away, such as whom
+  to hire, waits behind the step's Hint button.
 - **Time left:** with the objectives, the days to the next meeting or
   attack. The last fifth is red, on the drawer's handle too.
 - **Chapter windows:** as each chapter begins, the story so far and what
