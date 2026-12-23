@@ -172,28 +172,57 @@ void Hud_Tick(int x, int y, Color c)
     }
 }
 
+// One texture for good; a new renderer (tests) has destroyed its last.
+typedef struct Sheet {
+    SDL_Texture *texture;
+    SDL_Renderer *owner;
+} Sheet;
+
+static bool fill_sheet(Sheet *s, SDL_Renderer *r)
+{
+    if (!s->texture || s->owner != r) {
+        s->owner = r;
+        s->texture = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                       VID_WIDTH, VID_HEIGHT);
+        SDL_SetTextureBlendMode(s->texture, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(s->texture, SDL_SCALEMODE_PIXELART);
+    }
+    return s->texture && SDL_UpdateTexture(s->texture, nullptr, canvas, sizeof canvas[0]);
+}
+
 void Hud_Present(SDL_Renderer *r, uint8_t dim)
 {
+    static Sheet sheet;
     int w, h;
     SDL_RendererLogicalPresentation lp;
+    SDL_Rect view;
+    const bool viewport = SDL_RenderViewportSet(r);
+    SDL_GetRenderViewport(r, &view);
     SDL_GetRenderLogicalPresentation(r, &w, &h, &lp);
-    SDL_SetRenderLogicalPresentation(r, VID_WIDTH, VID_WIDTH * 3 / 4, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    vid_view_picture(VID_WIDTH);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     if (dim) {
         SDL_SetRenderDrawColor(r, 0, 0, 0, dim);
         SDL_RenderFillRect(r, nullptr);
     }
-    SDL_Surface *surface = SDL_CreateSurfaceFrom(VID_WIDTH, VID_HEIGHT, SDL_PIXELFORMAT_ARGB8888,
-                                                 canvas, sizeof canvas[0]);
-    SDL_Texture *t = SDL_CreateTextureFromSurface(r, surface);
-    if (t) {
-        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(t, SDL_SCALEMODE_PIXELART);
-        SDL_RenderTexture(r, t, nullptr, nullptr);
-        SDL_DestroyTexture(t);
-    }
-    SDL_DestroySurface(surface);
+    if (fill_sheet(&sheet, r))
+        SDL_RenderTexture(r, sheet.texture, nullptr, nullptr);
     SDL_SetRenderLogicalPresentation(r, w, h, lp);
+    SDL_SetRenderViewport(r, viewport ? &view : nullptr);
+}
+
+void Hud_PresentSide(SDL_Renderer *r, int w)
+{
+    static Sheet sheet;
+    // Whole pixels for the letters where there are enough.
+    SDL_FRect to = vid_side_rect();
+    const SDL_FRect from = {0, 0, (float)w, VID_HEIGHT};
+    if (to.w >= (float)w)
+        to.w = SDL_floorf(to.w / (float)w) * (float)w;
+    vid_view_screen();
+    if (fill_sheet(&sheet, r))
+        SDL_RenderTexture(r, sheet.texture, &from, &to);
+    vid_view_picture(vid_mode() == VID_MODE_12H ? VID12_WIDTH : VID_WIDTH);
 }
 
 // Events of an open window: false when it closes. The left button's press goes
