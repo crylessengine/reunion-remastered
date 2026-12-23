@@ -9,6 +9,7 @@
 #include "platform/playerdir.h"
 #include "platform/touch.h"
 #include "platform/video.h"
+#include "platform/vita/vita.h"
 #include "platform/web.h"
 #ifdef SDL_PLATFORM_IOS
 #include "platform/ios/ios.h"
@@ -208,7 +209,15 @@ static void start_import(const char *path)
     SDL_SetAtomicInt(&progress.total, 0);
     set_status(nullptr);
     SDL_Log("Importing the game data from %s", path);
-    thread = SDL_CreateThread(import_thread, "import", (void *)dir);
+    // Its own stack size: the Vita's threads get a small one.
+    const union { SDL_ThreadFunction f; void *p; } entry = {import_thread};
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, entry.p);
+    SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, (void *)dir);
+    SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "import");
+    SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 1024 * 1024);
+    thread = SDL_CreateThreadWithProperties(props);
+    SDL_DestroyProperties(props);
     if (!thread) {
         import_thread((void *)dir);
         finish_import();
@@ -223,6 +232,23 @@ static void open_dialog(Button b)
     if (path)
         start_import(path);
     SDL_free(path);
+    return;
+#endif
+#ifdef SDL_PLATFORM_VITA
+    // No dialog: what the player copied into the port's folder.
+    if (b == B_FOLDER) {
+        if (SDL_GetPathInfo(VITA_DIR "game/GRAFIKA", nullptr))
+            running = false;  // main.c, find_data
+        else
+            set_status(SDL_strdup("There is no GRAFIKA folder in " VITA_DIR "game."));
+    } else {
+        char *archive = vita_find_archive();
+        if (archive)
+            start_import(archive);
+        else
+            set_status(SDL_strdup("There is no ZIP or ISO in " VITA_DIR "."));
+        SDL_free(archive);
+    }
     return;
 #endif
     SDL_LockMutex(dialog_lock);
@@ -278,8 +304,13 @@ static bool enabled(Button b)
 static const char *label(Button b)
 {
     switch (b) {
+#ifdef SDL_PLATFORM_VITA
+    case B_FILE: return "Import the ZIP or ISO";
+    case B_FOLDER: return from_menu ? "Use the folder" : "Play from the folder";
+#else
     case B_FILE: return "Choose ZIP or ISO...";
     case B_FOLDER: return "Choose folder...";
+#endif
     default: return from_menu ? "Back" : "Quit";
     }
 }
@@ -437,6 +468,8 @@ static void draw(SDL_Renderer *r)
     } else {
 #ifdef __EMSCRIPTEN__
         msg = "Or drop the ZIP or ISO onto this page.";
+#elifdef SDL_PLATFORM_VITA
+        msg = "Copy a ZIP or ISO to ux0:data/reunion/, or the folder's contents to ux0:data/reunion/game/, with VitaShell.";
 #elifdef SDL_PLATFORM_IOS
         msg = "Copy it to this iPad first, with AirDrop, iCloud Drive or a USB drive.";
 #else

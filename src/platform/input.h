@@ -15,16 +15,19 @@ typedef struct {
 // Starts SDL text input on the video window. Call after vid_init.
 void input_init(void);
 
-// The game edits a line of text at (x, y) in game pixels, w wide. On iOS the
+// The game edits a line of text at (x, y) in game pixels, w wide. On the
+// iPad and the Vita the
 // on-screen keyboard shows only then (text input is on all the time
 // elsewhere): a tap brings it back when the player hid it, and a two-finger
 // tap is Escape.
 void input_edit_begin(int x, int y, int w);
 void input_edit_end(void);
+bool input_editing(void);
 
 // While on (the cut-scenes, which only keys leave), a tap also types a
 // space and a two-finger tap Escape. Touches only.
 void input_set_tap_keys(bool on);
+bool input_tap_keys(void);
 
 // Processes pending SDL events. Handles quit, Alt+Enter, F1 (port menu),
 // F12 (screenshot) and mouse/keyboard state.

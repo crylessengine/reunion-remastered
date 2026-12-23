@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "platform/config.h"
+#include "platform/touch.h"
 #include "platform/playerdir.h"
 
 // Both modes were shown on a 4:3 monitor (13h pixels are 20% taller than wide).
@@ -33,13 +34,55 @@ static bool have_focus;
 // What Alt+Enter goes back to from a window.
 static ConfigDisplay last_fullscreen = CONFIG_DESKTOP;
 
+static bool side, side_wanted;
+
+int vid_side_width(void)
+{
+#ifdef SIDE_COLUMN
+    int w = 0, h = 0;
+    if (renderer)
+        SDL_GetRenderOutputSize(renderer, &w, &h);
+    const int left = w - h * 4 / 3;
+    return left >= h / 3 ? left : 0;
+#else
+    return 0;
+#endif
+}
+
+void vid_set_side(bool on)
+{
+    side_wanted = on && vid_side_width() > 0;
+}
+
+bool vid_side(void)
+{
+    return side;
+}
+
+void vid_view_picture(int w)
+{
+    int out_w = 4, out_h = 3;
+    if (side)
+        SDL_GetRenderOutputSize(renderer, &out_w, &out_h);
+    const int h = w * 3 / 4, all = side ? (h * out_w + out_h / 2) / out_h : w;
+    const SDL_Rect picture = {all - w, 0, w, h};
+    SDL_SetRenderLogicalPresentation(renderer, all, h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    SDL_SetRenderViewport(renderer, side ? &picture : nullptr);
+}
+
+void vid_view_screen(void)
+{
+    SDL_SetRenderViewport(renderer, nullptr);
+    SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+}
+
 static bool make_texture(void)
 {
     SDL_DestroyTexture(texture);
     texture = nullptr;
     int w = mode == VID_MODE_12H ? VID12_WIDTH : VID_WIDTH;
     int h = mode == VID_MODE_12H ? VID12_HEIGHT : VID_HEIGHT;
-    SDL_SetRenderLogicalPresentation(renderer, w, w * 3 / 4, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    vid_view_picture(w);
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888,
                                 SDL_TEXTUREACCESS_STREAMING, w, h);
     if (!texture) {
@@ -124,6 +167,11 @@ bool vid_init(const char *title)
     // the picture out for that one.
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
+#ifdef SDL_PLATFORM_VITA
+    flags = SDL_WINDOW_FULLSCREEN;
+    config.window_width = 960;
+    config.window_height = 544;
+#endif
     if (!SDL_CreateWindowAndRenderer(title, config.window_width, config.window_height, flags,
                                      &window, &renderer)) {
         SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Window: %s", SDL_GetError());
@@ -149,8 +197,8 @@ bool vid_init(const char *title)
     // Browsers allow full screen only from a click or a key.
     config.display = CONFIG_WINDOWED;
 #endif
-#ifdef SDL_PLATFORM_IOS
-    // An iOS window always fills the screen; vid_apply_display is not used.
+#ifdef TOUCH_SCREEN
+    // The window always fills the screen; vid_apply_display is not used.
     config.display = CONFIG_WINDOWED;
 #endif
     if (config.display != CONFIG_WINDOWED)
@@ -192,6 +240,10 @@ static void draw_focus(void)
 
 void vid_present(void)
 {
+    if (side != side_wanted) {
+        side = side_wanted;
+        vid_view_picture(mode == VID_MODE_12H ? VID12_WIDTH : VID_WIDTH);
+    }
     uint32_t lut[256];
     for (int i = 0; i < 256; i++) {
         // Expand 6-bit DAC values to 8 bits.
@@ -228,15 +280,12 @@ void vid_present(void)
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
     if (have_focus && mode == VID_MODE_13H)
         draw_focus();
-    if (hud && !overlay)
+    if (hud && (!overlay || side))
         hud(renderer);
     if (overlay) {
-        int w, h;
-        SDL_RendererLogicalPresentation lp;
-        SDL_GetRenderLogicalPresentation(renderer, &w, &h, &lp);
-        SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+        vid_view_screen();
         overlay(renderer);
-        SDL_SetRenderLogicalPresentation(renderer, w, h, lp);
+        vid_view_picture(mode == VID_MODE_12H ? VID12_WIDTH : VID_WIDTH);
     }
 
     SDL_RenderPresent(renderer);
@@ -259,11 +308,16 @@ void vid_set_overlay(void (*draw)(SDL_Renderer *))
     overlay = draw;
 }
 
+bool vid_has_overlay(void)
+{
+    return overlay != nullptr;
+}
+
 void vid_apply_display(void)
 {
     if (!window)
         return;
-#ifdef SDL_PLATFORM_IOS
+#ifdef TOUCH_SCREEN
     // The window always fills the screen.
     return;
 #endif
@@ -296,7 +350,7 @@ void vid_apply_display(void)
 
 void vid_toggle_fullscreen(void)
 {
-#ifdef SDL_PLATFORM_IOS
+#ifdef TOUCH_SCREEN
     // Alt+Enter on a hardware keyboard: the window stays as it is.
     return;
 #endif

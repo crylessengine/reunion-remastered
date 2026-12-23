@@ -1,5 +1,5 @@
-// Finger gestures turned into mouse and key events, for iOS (SDL's own
-// touch-to-mouse emulation is off there). One finger is the left button: a
+// Finger gestures turned into mouse and key events, for the iPad and the PS
+// Vita (SDL's own touch-to-mouse emulation is off there). One finger is the left button: a
 // tap clicks, holding or dragging holds it down. A two-finger tap is a right
 // click, a three-finger tap opens or closes the port menu (F1) and a
 // four-finger tap toggles the on-screen keyboard.
@@ -15,13 +15,18 @@
 #include <SDL3/SDL.h>
 
 #include "platform/ios/ios.h"
+#include "platform/pad.h"
 #include "platform/video.h"
 
 enum : int {
     PRESS_DELAY = 70,  // ms a finger rests before the left button goes down
     CLICK_HOLD = 50,   // ms a tap's button stays down
     TAP_MAX = 500,     // ms a multi-finger tap may take
-    DRAG_START = 12,   // window points before a drag presses the button
+#ifdef SDL_PLATFORM_VITA
+    DRAG_START = 20,   // window points before a drag presses the button
+#else
+    DRAG_START = 12,
+#endif
     QUEUE_SIZE = 16,
     SAVE_POLLS = 30,   // polls the game gets for its autosave
 };
@@ -225,7 +230,7 @@ static void finger_event(const SDL_Event *e)
     }
 }
 
-// iOS took the fingers away: no button stays down.
+// The system took the fingers away: no button stays down.
 static void drop_gesture(void)
 {
     if (release_at)
@@ -271,8 +276,38 @@ static void take_app_events(void)
         leaving = 0;
 }
 
+// The Vita's keyboard lies over the game, which still sees the fingers and
+// buttons that type on it.
+static bool keyboard_covers(void)
+{
+#ifdef SDL_PLATFORM_VITA
+    return SDL_ScreenKeyboardShown(vid_window());
+#else
+    return false;
+#endif
+}
+
+static bool from_pad(SDL_Event *e)
+{
+    if (!pad_next(e))
+        return false;
+    if (e->type == SDL_EVENT_MOUSE_MOTION) {
+        px = e->motion.x;
+        py = e->motion.y;
+    }
+    return true;
+}
+
 static bool poll_gesture(SDL_Event *e)
 {
+    static bool covered;
+    if (keyboard_covers() != covered) {
+        covered = !covered;
+        if (covered) {
+            drop_gesture();
+            pad_release();
+        }
+    }
     for (;;) {
         take_app_events();
         uint64_t now = SDL_GetTicks();
@@ -288,18 +323,25 @@ static bool poll_gesture(SDL_Event *e)
             queue_count--;
             return true;
         }
+        if (from_pad(e))
+            return true;
         if (!SDL_PollEvent(e)) {
             if (SDL_GetAtomicInt(&went_away) || SDL_GetAtomicInt(&came_back))
                 continue;  // just now
             // The loop has read everything: one more round of the game.
             if (leaving && --leaving == 0)
                 wait_for_foreground();
-            return false;
+            if (!covered)
+                pad_tick();
+            return from_pad(e);
         }
-        if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION
-            || e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED)
+        const bool finger = e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION
+            || e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED;
+        if (covered && (finger || e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN))
+            continue;
+        if (finger)
             finger_event(e);
-        else if (e->type != SDL_EVENT_WILL_ENTER_BACKGROUND
+        else if (!pad_event(e) && e->type != SDL_EVENT_WILL_ENTER_BACKGROUND
                  && e->type != SDL_EVENT_DID_ENTER_FOREGROUND)
             return true;
     }

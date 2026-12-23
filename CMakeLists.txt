@@ -136,6 +136,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
             VERBATIM)
     endif()
 endif()
+# PS Vita: the installable package (docs/vita.md). It holds no game data.
+if(VITA)
+    include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+    target_link_libraries(reunion_core PUBLIC ScePower_stub)
+    set(REUNION_VITA_TITLE_ID "REUNIONRM" CACHE STRING "The Vita app's title id: 9 capitals or digits")
+    set(REUNION_VITA_SYS "${CMAKE_SOURCE_DIR}/vita/sce_sys" CACHE PATH
+        "The bubble's pictures (tools/vita/livearea.py)")
+    set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
+    vita_create_self(eboot.bin reunion)
+    vita_create_vpk(reunion.vpk ${REUNION_VITA_TITLE_ID} eboot.bin
+        VERSION "0${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}${PROJECT_VERSION_PATCH}"
+        NAME "Reunion"
+        FILE "${REUNION_VITA_SYS}/icon0.png" sce_sys/icon0.png
+        FILE "${REUNION_VITA_SYS}/livearea/contents/bg.png" sce_sys/livearea/contents/bg.png
+        FILE "${REUNION_VITA_SYS}/livearea/contents/startup.png" sce_sys/livearea/contents/startup.png
+        FILE "${REUNION_VITA_SYS}/livearea/contents/template.xml" sce_sys/livearea/contents/template.xml)
+endif()
 if(EMSCRIPTEN)
     # The game's waiting loops stay as they are: Asyncify lets
     # timing_wait_retrace() return to the browser and resume (platform/timing.c).

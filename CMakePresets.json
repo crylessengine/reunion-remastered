@@ -61,6 +61,18 @@
         "REUNION_EMBED_DATA_DIR": "OFF",
         "FETCHCONTENT_TRY_FIND_PACKAGE_MODE": "NEVER"
       }
+    },
+    {
+      "name": "vita",
+      "displayName": "PS Vita (needs VITASDK set; docs/vita.md)",
+      "inherits": "base",
+      "toolchainFile": "$env{VITASDK}/share/vita.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "REUNION_EMBED_DATA_DIR": "OFF",
+        "FETCHCONTENT_TRY_FIND_PACKAGE_MODE": "NEVER"
+      }
     }
   ],
   "buildPresets": [
@@ -69,6 +81,7 @@
     { "name": "trap", "configurePreset": "trap" },
     { "name": "release", "configurePreset": "release" },
     { "name": "web", "configurePreset": "web" },
-    { "name": "ios", "configurePreset": "ios" }
+    { "name": "ios", "configurePreset": "ios" },
+    { "name": "vita", "configurePreset": "vita" }
   ]
 }

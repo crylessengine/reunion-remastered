@@ -36,9 +36,11 @@
 #include "platform/importscreen.h"
 #include "platform/input.h"
 #include "platform/menu.h"
+#include "platform/pad.h"
 #include "platform/playerdir.h"
 #include "platform/timing.h"
 #include "platform/touch.h"
+#include "platform/vita/vita.h"
 #include "platform/video.h"
 #include "platform/web.h"
 
@@ -180,6 +182,9 @@ static bool find_data(void)
     char *imported = playerdir() ? import_data_dir(playerdir(), nullptr) : nullptr;
     bool found = use_data(imported);
     SDL_free(imported);
+#ifdef SDL_PLATFORM_VITA
+    found = found || use_data(VITA_DIR "game");
+#endif
 #ifdef SDL_PLATFORM_IOS
     // The iPad build carries the game data in its bundle (added when
     // packaging).
@@ -453,6 +458,11 @@ int main(int argc, char *argv[])
     if (!replay && !autopilot_init())
         web_open_storage();
 #endif
+#ifdef SDL_PLATFORM_VITA
+    vita_init();
+    // The game has no use for the back panel, which the hands touch.
+    SDL_SetHint(SDL_HINT_VITA_ENABLE_BACK_TOUCH, "0");
+#endif
     setup_config();
     // Headless unless SDL_VIDEO_DRIVER says otherwise (the replay is then
     // shown fast-forward).
@@ -466,8 +476,11 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return 1;
     }
-#ifdef SDL_PLATFORM_IOS
+#ifdef TOUCH_SCREEN
     touch_init();
+#endif
+#ifdef SDL_PLATFORM_VITA
+    pad_init();
 #endif
     input_init();
     if (replay && !start_replay()) {

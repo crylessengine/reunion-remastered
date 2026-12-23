@@ -124,17 +124,17 @@ static void key_down(const SDL_KeyboardEvent *e)
 
 void input_init(void)
 {
-    // Not on iOS: it would pop up the on-screen keyboard over the game;
+    // Not on a touch screen: it would pop up the on-screen keyboard over the game;
     // it shows while the game edits a line, or by the four-finger tap
     // (platform/touch.c).
-#ifndef SDL_PLATFORM_IOS
+#ifndef TOUCH_SCREEN
     SDL_Renderer *renderer = vid_renderer();
     if (renderer)
         SDL_StartTextInput(SDL_GetRenderWindow(renderer));
 #endif
 }
 
-#ifdef SDL_PLATFORM_IOS
+#ifdef TOUCH_SCREEN
 static bool editing;
 static bool edit_low;  // the line is where a keyboard at the bottom would be
 
@@ -149,9 +149,11 @@ static void show_keyboard(void)
     SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
     SDL_StartTextInputWithProperties(window, props);
     SDL_DestroyProperties(props);
+#ifdef SDL_PLATFORM_IOS
     // iOS shows none next to a hardware keyboard, which may be out of reach.
     if (ios_hardware_keyboard())
         ios_keyboard_show(window, edit_low);
+#endif
 }
 
 void input_edit_begin(int x, int y, int w)
@@ -176,7 +178,9 @@ void input_edit_end(void)
     if (!editing)
         return;
     editing = false;
+#ifdef SDL_PLATFORM_IOS
     ios_keyboard_hide();
+#endif
     SDL_StopTextInput(vid_window());
 }
 #else
@@ -189,6 +193,20 @@ void input_edit_end(void)
 }
 #endif
 
+bool input_editing(void)
+{
+#ifdef TOUCH_SCREEN
+    return editing;
+#else
+    return false;
+#endif
+}
+
+bool input_tap_keys(void)
+{
+    return tap_keys;
+}
+
 void input_set_tap_keys(bool on)
 {
     tap_keys = on;
@@ -200,7 +218,7 @@ static void tapped(uint8_t button)
     bool escape = button == SDL_BUTTON_RIGHT;
     if (tap_keys)
         push_key(escape ? 27 : ' ');
-#ifdef SDL_PLATFORM_IOS
+#ifdef TOUCH_SCREEN
     if (editing) {
         if (escape)
             push_key(27);
@@ -273,6 +291,12 @@ void input_pump(void)
                 drop_text = false;
                 break;
             }
+#ifdef SDL_PLATFORM_VITA
+            // The Vita's keyboard has its own line, which starts empty and
+            // comes when done: it replaces the game's (at most 19 letters).
+            for (int i = 0; editing && i < 20; i++)
+                push_key(8);
+#endif
             for (const char *p = e.text.text; *p; p++)
                 if ((uint8_t)*p >= 32 && (uint8_t)*p < 127)
                     push_key(*p);

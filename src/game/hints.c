@@ -65,6 +65,13 @@ static bool window_pending;   // a new chapter's window
 static uint64_t window_ms;
 static bool show_chapter;     // of the game just loaded
 
+// The side column (platform/video.h), in pixels as high as the picture's.
+enum : int { SIDE_W = 117, SIDE_MARGIN = 5, SIDE_COLS = 17, STEP_COLS_SIDE = SIDE_COLS - 2, SIDE_RIGHT = SIDE_W - 7,
+             NOTE_MS = 2 * 60 * 1000 };
+static bool side_out = true;
+static int side_hint, side_hint_end;  // the hint and its step, from line to line
+static uint64_t side_since;
+
 static int32_t game_hours(void)
 {
     return ((ds.Game_Year * 12 + ds.Game_Month) * 30 + ds.Game_Day) * 24 + ds.Game_Hour;
@@ -116,6 +123,8 @@ static void compute(uint64_t ms)
 void Hints_Update(uint64_t ms)
 {
     Hud_ClockMs = ms;
+    vid_set_side(side_out && improvements.objectives && Options_GameRunning() && have_now
+                 && now.current >= 0 && vid_mode() == VID_MODE_13H);
     if (!(improvements.objectives || improvements.chapter_windows) || !Options_GameRunning()
         || !screen_allowed())
         return;
@@ -228,21 +237,57 @@ static int panel_x(void)
     return (int)SDL_lroundf((part - 1) * PANEL_W);
 }
 
-static void pull(bool to)
+// Put away, the drawer has been seen, and its note with it.
+static void note_seen(void)
 {
-    // Put away, the drawer has been seen, and its note with it.
-    if (out && !to && config.objectives_note) {
+    if (config.objectives_note) {
         config.objectives_note = false;
         config_save();
     }
+}
+
+static void pull(bool to)
+{
+    if (out && !to)
+        note_seen();
     out = to;
     if (screen == SCREEN_COMMAND)
         centre_out = to;
 }
 
+// In the column, or beside the picture where it would be.
+static bool side_pointer(PointerPhase phase, float x, float y)
+{
+    static bool held;
+    static float from;
+    if (phase == POINTER_PRESS) {
+        held = x < 0 && vid_side_width() && improvements.objectives && have_now;
+        from = x;
+        return held;
+    }
+    if (!held)
+        return false;
+    if (phase == POINTER_RELEASE) {
+        held = false;
+        if (!vid_side()) {
+            side_out = true;
+        } else if (x - from < -3 * SWIPE) {
+            side_out = false;
+            note_seen();
+        } else if (hinted() && y >= (float)side_hint && y < (float)side_hint_end) {
+            SDL_strlcpy(hint_for, hint_open() ? "" : hinted()->text, sizeof hint_for);
+        }
+    }
+    return true;
+}
+
 bool Hints_Pointer(PointerPhase phase, float x, float y)
 {
     y /= 1.2f;  // the picture's lines
+    if (side_pointer(phase, x, y))
+        return true;
+    if (vid_side())
+        return false;
     if (phase == POINTER_PRESS) {
         if (!visible())
             return false;
@@ -403,14 +448,14 @@ static int draw_step(const ObjectiveStep *g, bool first, int x, int y, int right
 }
 
 // A button with a plus, or a minus and the hint.
-static void draw_hint(int x, int y)
+static void draw_hint(int x, int y, size_t cols)
 {
     Hud_Fill(x, y, 7, 7, TEAL);
     Hud_Fill(x + 1, y + 1, 5, 5, BLACK);
     Hud_Fill(x + 2, y + 3, 3, 1, TEAL);
     if (!hint_open())
         Hud_Fill(x + 3, y + 2, 1, 3, TEAL);
-    Hud_Wrapped(x + 2 * CHAR, y, hint_open() ? hinted()->tip : "Hint", STEP_COLS, TEAL);
+    Hud_Wrapped(x + 2 * CHAR, y, hint_open() ? hinted()->tip : "Hint", cols, TEAL);
 }
 
 static void draw_panel(void)
@@ -439,7 +484,7 @@ static void draw_panel(void)
     for (int i = from; i < SDL_min(s->count, from + SHOWN) && y <= bottom; i++) {
         y = draw_step(&s->steps[i], i == open, x, y, right);
         if (i == open && hinted()) {
-            draw_hint(x, hint_top());
+            draw_hint(x, hint_top(), STEP_COLS);
             y = hint_top() + hint_height();
         }
     }
@@ -454,9 +499,114 @@ static void draw_handle(void)
           !late ? YELLOW : Hud_ClockMs / 400 % 2 ? RED : (Color){160, 40, 16});
 }
 
+// Draws a step, or only measures it; the y after it.
+static int side_step(const ObjectiveStep *g, bool first, int y, bool measure)
+{
+    enum : int { X = SIDE_MARGIN + 2 * CHAR, COLS_IN = SIDE_COLS - 2 };
+    char buf[24];
+    const bool is_done = Objectives_StepDone(g);
+    const Color c = is_done ? GREY : first ? WHITE : BLUE;
+    progress(g, buf, sizeof buf);
+    if (is_done)
+        buf[0] = '\0';
+    const int lines = Hud_Lines(g->text, COLS_IN);
+    // The numbers go behind a short text, else under it.
+    const bool beside = lines == 1 && (int)(SDL_strlen(g->text) + 1 + SDL_strlen(buf)) <= COLS_IN;
+    const int text_end = y + lines * LINE, end = text_end + (buf[0] ? (beside ? 0 : LINE) + 3 : 0) + 2;
+    if (measure)
+        return end;
+    if (is_done) {
+        Hud_Tick(SIDE_MARGIN, y, GREEN);
+    } else {
+        Hud_Fill(SIDE_MARGIN, y, 7, 7, first ? YELLOW : BLUE);
+        if (!first)
+            Hud_Fill(SIDE_MARGIN + 1, y + 1, 5, 5, BLACK);
+    }
+    Hud_Wrapped(X, y, g->text, COLS_IN, c);
+    if (buf[0]) {
+        const int full = SIDE_RIGHT - X;
+        Hud_TextRight(SIDE_RIGHT, end - 5 - LINE, buf, first ? YELLOW : BLUE);
+        Hud_Fill(X, end - 5, full, 1, TRACK);
+        Hud_Fill(X, end - 5, (int)((int64_t)full * SDL_min(g->have, g->need) / g->need), 1, YELLOW);
+    }
+    return end;
+}
+
+static int side_hint_height(void)
+{
+    return (hint_open() ? Hud_Lines(hinted()->tip, STEP_COLS_SIDE) : 1) * LINE + 3;
+}
+
+static void draw_side(SDL_Renderer *r)
+{
+    const Subchapter *s = current();
+    const int open = Objectives_FirstOpen(s);
+    char buf[80];
+    Hud_Light = 255;
+    Hud_Clear();
+    Hud_Fill(0, 0, SIDE_W, VID_HEIGHT, BLACK);
+    Hud_Fill(SIDE_W - 3, 0, 1, VID_HEIGHT, TRACK);
+    Hud_Fill(SIDE_W - 2, 0, 1, VID_HEIGHT, (Color){96, 150, 150});
+    Hud_Fill(SIDE_W - 1, 0, 1, VID_HEIGHT, TRACK);
+
+    title_text(buf, sizeof buf);
+    int y = Hud_Wrapped(SIDE_MARGIN, 5, buf, SIDE_COLS, TEAL) + 1;
+    Hud_Fill(SIDE_MARGIN, y, SIDE_RIGHT - SIDE_MARGIN, 1, TRACK);
+    y += 5;
+    for (int i = 0; i < timers_shown(); i++) {
+        const ObjectiveTimer *t = &now.timers[i];
+        const Color c = !is_late(t) ? YELLOW : Hud_ClockMs / 400 % 2 ? RED : (Color){160, 40, 16};
+        y = Hud_Wrapped(SIDE_MARGIN, y, t->text, SIDE_COLS, c);
+        time_left(t, buf, sizeof buf);
+        Hud_TextRight(SIDE_RIGHT, y, buf, c);
+        y += LINE;
+        const int full = SIDE_RIGHT - SIDE_MARGIN;
+        Hud_Fill(SIDE_MARGIN, y, full, 2, TRACK);
+        Hud_Fill(SIDE_MARGIN, y, SDL_clamp(full * t->hours / t->span, 1, full), 2, c);
+        y += 6;
+    }
+
+    int bottom = VID_HEIGHT - 3;
+    if (config.objectives_note) {
+        if (!side_since)
+            side_since = Hud_ClockMs;
+        note_text(buf, sizeof buf);
+        bottom -= Hud_Lines(buf, SIDE_COLS) * LINE + 4;
+        Hud_Fill(SIDE_MARGIN, bottom, SIDE_RIGHT - SIDE_MARGIN, 1, TRACK);
+        Hud_Wrapped(SIDE_MARGIN, bottom + 4, buf, SIDE_COLS, GREY);
+        if (Hud_ClockMs - side_since > NOTE_MS)
+            note_seen();
+    }
+    // If not all fits, what is done goes first.
+    int height = hinted() ? side_hint_height() : 0, from = 0;
+    for (int i = 0; i < s->count; i++)
+        height += side_step(&s->steps[i], false, 0, true);
+    for (; from < open && y + height > bottom; from++)
+        height -= side_step(&s->steps[from], false, 0, true);
+    side_hint = side_hint_end = 0;
+    for (int i = from; i < s->count && side_step(&s->steps[i], false, y, true) <= bottom + 2; i++) {
+        const int top = y;
+        y = side_step(&s->steps[i], i == open, y, false);
+        if (i == open && hinted()) {
+            draw_hint(SIDE_MARGIN, y, STEP_COLS_SIDE);
+            y += side_hint_height();
+            side_hint = top;
+            side_hint_end = y;
+        }
+    }
+    Hud_PresentSide(r, SIDE_W);
+}
+
 static void draw(SDL_Renderer *r)
 {
     Hints_Update(SDL_GetTicks());
+    if (vid_side()) {
+        if (have_now && now.current >= 0)
+            draw_side(r);
+        return;
+    }
+    if (vid_side_width() && !side_out && improvements.objectives && Options_GameRunning())
+        return;  // put away: a tap beside the picture brings it back
     if (vid_mode() != VID_MODE_13H || !visible())
         return;
     Hud_Light = Hud_PictureLight();
@@ -541,6 +691,7 @@ static struct {
     const char *title;
     const HintsChoice *list;
     int count;
+    int chosen;  // by the arrow keys; -1: none
 } choice;
 
 static int choice_y(void)
@@ -562,6 +713,8 @@ static void draw_choice(SDL_Renderer *r)
         const HintsChoice *c = &choice.list[i];
         char number[8];
         SDL_snprintf(number, sizeof number, "%d", i + 1);
+        if (i == choice.chosen)
+            Hud_Fill(left + FRAME, y - 3, CHOICE_W - 2 * FRAME, CHOICE_H - 1, TRACK);
         Hud_Fill(left + FRAME, y + 11, CHOICE_W - 2 * FRAME, 1, TRACK);
         Hud_Text(x, y, number, c->enabled ? YELLOW : GREY);
         Hud_Text(x + 3 * CHAR, y, c->title, c->enabled ? BLUE : GREY);
@@ -576,6 +729,7 @@ int Hints_Choose(const char *title, const HintsChoice *list, int count)
     choice.title = title;
     choice.list = list;
     choice.count = count;
+    choice.chosen = -1;
     int result = -1;
     const int left = (VID_WIDTH - CHOICE_W) / 2, top = choice_y();
     Hud_OpenWindow(draw_choice);
@@ -586,6 +740,12 @@ int Hints_Choose(const char *title, const HintsChoice *list, int count)
             SDL_Keycode key;
             open = Hud_WindowEvent(&e, &x, &y, &key) && key != SDLK_ESCAPE;
             int i = key >= SDLK_1 && key <= SDLK_9 ? (int)(key - SDLK_1) : -1;
+            if (key == SDLK_DOWN)
+                choice.chosen = (choice.chosen + 1) % count;
+            else if (key == SDLK_UP)
+                choice.chosen = (SDL_max(choice.chosen, 0) + count - 1) % count;
+            else if (key == SDLK_SPACE || key == SDLK_RETURN)
+                i = choice.chosen;
             if (x >= 0 || y >= 0) {
                 int first = top + BAR_H + 4;
                 if (x < left || x >= left + CHOICE_W || y < top
@@ -620,6 +780,7 @@ void Hints_Start(void)
 void Hints_Stop(void)
 {
     vid_set_hud(nullptr);
+    vid_set_side(false);
     input_set_pointer_hook(nullptr);
     timing_set_hold_hook(nullptr);
     window_pending = false;

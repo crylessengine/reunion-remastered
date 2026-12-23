@@ -27,6 +27,9 @@ You also need a copy of the DOS game. The port takes either of these:
 - the English floppy release
 - the European CD, with its English, German, French and Italian games
 
+For an iPad see [docs/ios.md](docs/ios.md), for a PS Vita
+[docs/vita.md](docs/vita.md).
+
 ## Importing your copy
 
 On the first start the port asks for your copy of the DOS game. Choose one

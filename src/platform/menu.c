@@ -210,7 +210,7 @@ static void build_rows(void)
         r->enabled = config.effects;
         break;
     case SEC_VIDEO: {
-#ifdef SDL_PLATFORM_IOS
+#ifdef TOUCH_SCREEN
         r = add(ROW_NOTE, R_NOTE, "Display", nullptr);
         SDL_strlcpy(r->value, "Full screen", sizeof r->value);
         break;
@@ -687,7 +687,9 @@ static void draw_row(SDL_Renderer *r, const Row *row, float y, bool focused)
 
 void menu_draw(SDL_Renderer *r)
 {
-#ifdef SDL_PLATFORM_IOS
+#ifdef SDL_PLATFORM_VITA
+    panel_begin(r, "REUNION", "Start: return");
+#elifdef SDL_PLATFORM_IOS
     panel_begin(r, "REUNION", "2-finger tap: return");
 #else
     panel_begin(r, "REUNION", "F1: return");
@@ -730,7 +732,9 @@ void menu_draw(SDL_Renderer *r)
 
 const char *menu_opened_by(void)
 {
-#ifdef SDL_PLATFORM_IOS
+#ifdef SDL_PLATFORM_VITA
+    return "Start";
+#elifdef SDL_PLATFORM_IOS
     return "3-finger tap";
 #else
     return "F1";
