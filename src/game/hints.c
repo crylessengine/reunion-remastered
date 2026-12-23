@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "game/council.h"
 #include "game/dseg.h"
 #include "game/hud.h"
 #include "game/improvements.h"
@@ -66,10 +67,16 @@ static uint64_t window_ms;
 static bool show_chapter;     // of the game just loaded
 
 // The side column (platform/video.h), in pixels as high as the picture's.
-enum : int { SIDE_W = 117, SIDE_MARGIN = 5, SIDE_COLS = 17, STEP_COLS_SIDE = SIDE_COLS - 2, SIDE_RIGHT = SIDE_W - 7,
-             NOTE_MS = 2 * 60 * 1000 };
+enum : int {
+    SIDE_W = 117,
+    SIDE_MARGIN = 5,
+    SIDE_RIGHT = SIDE_W - 7,
+    SIDE_COLS = 17,
+    STEP_COLS_SIDE = SIDE_COLS - 2,
+    NOTE_MS = 2 * 60 * 1000,
+};
 static bool side_out = true;
-static int side_hint, side_hint_end;  // the hint and its step, from line to line
+static int side_title_end, side_hint, side_hint_end;  // lines: the title's, the hint's with its step
 static uint64_t side_since;
 
 static int32_t game_hours(void)
@@ -177,7 +184,10 @@ static void progress(const ObjectiveStep *g, char *buf, size_t size)
 
 static void time_left(const ObjectiveTimer *t, char *buf, size_t size)
 {
-    SDL_snprintf(buf, size, "%dd %02dh", t->hours / 24, t->hours % 24);
+    if (t->hours <= 0)
+        SDL_strlcpy(buf, "now", size);
+    else
+        SDL_snprintf(buf, size, "%dd %02dh", t->hours / 24, t->hours % 24);
 }
 
 // The steps shown: all, or SHOWN of them around the one to do.
@@ -187,9 +197,23 @@ static int first_shown(void)
     return SDL_clamp(Objectives_FirstOpen(s) - 1, 0, SDL_max(s->count - SHOWN, 0));
 }
 
-static int timers_shown(void)
+// The story's, and last the time to the next council (game/council.h).
+static ObjectiveTimer council = {.text = "Council", .span = 7 * 24};
+
+static int story_timers(void)
 {
     return SDL_min(now.timer_count, TIMERS_SHOWN);
+}
+
+static int timers_shown(void)
+{
+    council.hours = Council_HoursLeft();
+    return story_timers() + (improvements.objective_timers && council.hours >= 0);
+}
+
+static const ObjectiveTimer *timer(int i)
+{
+    return i < story_timers() ? &now.timers[i] : &council;
 }
 
 // Hints may give the story away (whom to hire): only the step to do has one,
@@ -261,7 +285,7 @@ static bool side_pointer(PointerPhase phase, float x, float y)
     static bool held;
     static float from;
     if (phase == POINTER_PRESS) {
-        held = x < 0 && vid_side_width() && improvements.objectives && have_now;
+        held = x < 0 && vid_side_room() && improvements.objectives && have_now;
         from = x;
         return held;
     }
@@ -271,7 +295,7 @@ static bool side_pointer(PointerPhase phase, float x, float y)
         held = false;
         if (!vid_side()) {
             side_out = true;
-        } else if (x - from < -3 * SWIPE) {
+        } else if (x - from < -3 * SWIPE || y < (float)side_title_end) {
             side_out = false;
             note_seen();
         } else if (hinted() && y >= (float)side_hint && y < (float)side_hint_end) {
@@ -286,7 +310,7 @@ bool Hints_Pointer(PointerPhase phase, float x, float y)
     y /= 1.2f;  // the picture's lines
     if (side_pointer(phase, x, y))
         return true;
-    if (vid_side())
+    if (vid_side_room())
         return false;
     if (phase == POINTER_PRESS) {
         if (!visible())
@@ -375,8 +399,8 @@ const char *Hints_Describe(char *buf, int size)
     ADD("%s%s\n", title, out ? "" : " (away)");
     char p[24];
     for (int i = 0; i < timers_shown(); i++) {
-        time_left(&now.timers[i], p, sizeof p);
-        ADD("! %s %s\n", now.timers[i].text, p);
+        time_left(timer(i), p, sizeof p);
+        ADD("! %s %s\n", timer(i)->text, p);
     }
     for (int i = first_shown(); out && i < SDL_min(s->count, first_shown() + SHOWN); i++) {
         progress(&s->steps[i], p, sizeof p);
@@ -398,7 +422,7 @@ const char *Hints_Describe(char *buf, int size)
 
 static bool is_late(const ObjectiveTimer *t)
 {
-    return t->hours * 5 < t->span;
+    return t != &council && t->hours * 5 < t->span;
 }
 
 // The time left: a bar that runs out, red and pulsing for the last fifth.
@@ -406,7 +430,7 @@ static int draw_timer(const ObjectiveTimer *t, int x, int y, int right)
 {
     char buf[24];
     bool late = is_late(t);
-    Color c = late ? RED : YELLOW;
+    Color c = late ? RED : t == &council ? TEAL : YELLOW;
     if (late && Hud_ClockMs / 400 % 2)
         c = (Color){160, 40, 16};
     // A clock.
@@ -414,7 +438,7 @@ static int draw_timer(const ObjectiveTimer *t, int x, int y, int right)
     Hud_Fill(x + 1, y + 1, 5, 5, BLACK);
     Hud_Fill(x + 3, y + 1, 1, 3, c);
     Hud_Fill(x + 3, y + 3, 2, 1, c);
-    Hud_Text(x + 2 * CHAR, y, t->text, late ? RED : YELLOW);
+    Hud_Text(x + 2 * CHAR, y, t->text, late ? RED : t == &council ? TEAL : YELLOW);
     time_left(t, buf, sizeof buf);
     Hud_TextRight(right, y, buf, c);
     Hud_Fill(x, y + 9, right - x, 2, TRACK);
@@ -479,7 +503,7 @@ static void draw_panel(void)
         Hud_Wrapped(x, bottom + LINE + 4, note, COLS, GREY);
     }
     for (int i = 0; i < timers_shown(); i++)
-        y = draw_timer(&now.timers[i], x, y, right);
+        y = draw_timer(timer(i), x, y, right);
     int from = first_shown();
     for (int i = from; i < SDL_min(s->count, from + SHOWN) && y <= bottom; i++) {
         y = draw_step(&s->steps[i], i == open, x, y, right);
@@ -493,7 +517,7 @@ static void draw_panel(void)
 // The drawer's handle at the edge, while it is put back.
 static void draw_handle(void)
 {
-    bool late = timers_shown() && is_late(&now.timers[0]);
+    bool late = story_timers() && is_late(&now.timers[0]);
     Hud_Box(-FRAME, HANDLE_Y, HANDLE_W + FRAME, HANDLE_H);
     Hud_Arrow(0, HANDLE_Y + HANDLE_H / 2 - 4, false,
           !late ? YELLOW : Hud_ClockMs / 400 % 2 ? RED : (Color){160, 40, 16});
@@ -509,10 +533,10 @@ static int side_step(const ObjectiveStep *g, bool first, int y, bool measure)
     progress(g, buf, sizeof buf);
     if (is_done)
         buf[0] = '\0';
-    const int lines = Hud_Lines(g->text, COLS_IN);
+    const int rows = Hud_Lines(g->text, COLS_IN);
     // The numbers go behind a short text, else under it.
-    const bool beside = lines == 1 && (int)(SDL_strlen(g->text) + 1 + SDL_strlen(buf)) <= COLS_IN;
-    const int text_end = y + lines * LINE, end = text_end + (buf[0] ? (beside ? 0 : LINE) + 3 : 0) + 2;
+    const bool beside = rows == 1 && (int)(SDL_strlen(g->text) + 1 + SDL_strlen(buf)) <= COLS_IN;
+    const int text_end = y + rows * LINE, end = text_end + (buf[0] ? (beside ? 0 : LINE) + 3 : 0) + 2;
     if (measure)
         return end;
     if (is_done) {
@@ -550,14 +574,18 @@ static void draw_side(SDL_Renderer *r)
     Hud_Fill(SIDE_W - 1, 0, 1, VID_HEIGHT, TRACK);
 
     title_text(buf, sizeof buf);
-    int y = Hud_Wrapped(SIDE_MARGIN, 5, buf, SIDE_COLS, TEAL) + 1;
+    int y = Hud_Wrapped(SIDE_MARGIN, 5, buf, SIDE_COLS - 1, TEAL) + 1;
+    Hud_Arrow(SIDE_RIGHT - 5, 5, true, BLUE);
+    side_title_end = y;
     Hud_Fill(SIDE_MARGIN, y, SIDE_RIGHT - SIDE_MARGIN, 1, TRACK);
     y += 5;
     for (int i = 0; i < timers_shown(); i++) {
-        const ObjectiveTimer *t = &now.timers[i];
-        const Color c = !is_late(t) ? YELLOW : Hud_ClockMs / 400 % 2 ? RED : (Color){160, 40, 16};
-        y = Hud_Wrapped(SIDE_MARGIN, y, t->text, SIDE_COLS, c);
+        const ObjectiveTimer *t = timer(i);
+        const Color c = t == &council ? TEAL : !is_late(t) ? YELLOW : Hud_ClockMs / 400 % 2 ? RED : (Color){160, 40, 16};
         time_left(t, buf, sizeof buf);
+        y = Hud_Wrapped(SIDE_MARGIN, y, t->text, SIDE_COLS, c);
+        if (SDL_strlen(t->text) + 1 + SDL_strlen(buf) <= SIDE_COLS)
+            y -= LINE;  // beside it
         Hud_TextRight(SIDE_RIGHT, y, buf, c);
         y += LINE;
         const int full = SIDE_RIGHT - SIDE_MARGIN;
@@ -597,16 +625,29 @@ static void draw_side(SDL_Renderer *r)
     Hud_PresentSide(r, SIDE_W);
 }
 
+// Put away: its handle at the window's edge.
+static void draw_side_handle(SDL_Renderer *r)
+{
+    Hud_Light = 255;
+    Hud_Clear();
+    Hud_Fill(0, HANDLE_Y, 11, HANDLE_H, TRACK);
+    Hud_Fill(0, HANDLE_Y + 1, 10, HANDLE_H - 2, BLACK);
+    Hud_Arrow(2, HANDLE_Y + HANDLE_H / 2 - 4, false, YELLOW);
+    Hud_PresentSide(r, SIDE_W);
+}
+
 static void draw(SDL_Renderer *r)
 {
     Hints_Update(SDL_GetTicks());
-    if (vid_side()) {
-        if (have_now && now.current >= 0)
+    if (vid_side_room() && improvements.objectives) {
+        if (!Options_GameRunning() || !have_now || now.current < 0 || vid_mode() != VID_MODE_13H)
+            return;
+        if (vid_side())
             draw_side(r);
+        else if (!side_out)
+            draw_side_handle(r);
         return;
     }
-    if (vid_side_width() && !side_out && improvements.objectives && Options_GameRunning())
-        return;  // put away: a tap beside the picture brings it back
     if (vid_mode() != VID_MODE_13H || !visible())
         return;
     Hud_Light = Hud_PictureLight();

@@ -184,9 +184,12 @@ Changes to the game's design, all on unless you switch them off:
   each University lets one more staff member be away at once, up to all
   four. Without one, the staff member says there is none to go to.
 - **Objectives:** what to do next, with numbers ("Build Hunters 7/20"), in
-  five chapters of numbered subchapters. They wait in a drawer at the left:
-  swipe or drag from the edge, or click the handle, to pull it out; swipe
-  back or click its title to put it away. The title is the last subchapter
+  five chapters of numbered subchapters. On macOS they stand beside the
+  picture, in a window that is wider for them: click the title or swipe left
+  to put them away, click beside the picture to bring them back. In a window
+  too narrow for that, and on other systems, they wait in a drawer at the
+  left: swipe or drag from the edge, or click the handle, to pull it out;
+  swipe back or click its title to put it away. The title is the last subchapter
   completed without a gap, so it gives nothing away. The first time, a note
   says where to switch it off (the port menu, Improvements). The targets are the
   [walkthrough](docs/walkthrough.md)'s. What gives more away, such as whom
@@ -203,7 +206,7 @@ Changes to the game's design, all on unless you switch them off:
   reached is offered if the game data has a `SAVE/CHAPTER.1` to `.5`: a copy
   of such a save, renamed.
 - **Weekly council:** once a week, back in the command centre, your staff
-  report on one page: the developer the next research, the pilot ships and
+  report on one page (the objectives count down to the next one): the developer the next research, the pilot ships and
   a route for each idle trade group, to fetch the ore that waits (needs Trade
   routes), the builder what each colony lacks, the commander ships
   and weapons. Tick what you approve, and it is ordered or built at the usual

@@ -214,11 +214,12 @@ void Hud_Present(SDL_Renderer *r, uint8_t dim)
 void Hud_PresentSide(SDL_Renderer *r, int w)
 {
     static Sheet sheet;
-    int out_w, out_h;
+    // Whole pixels for the letters where there are enough.
+    SDL_FRect to = vid_side_rect();
+    const SDL_FRect from = {0, 0, (float)w, VID_HEIGHT};
+    if (to.w >= (float)w)
+        to.w = SDL_floorf(to.w / (float)w) * (float)w;
     vid_view_screen();
-    SDL_GetRenderOutputSize(r, &out_w, &out_h);
-    const SDL_FRect from = {0, 0, (float)w, VID_HEIGHT},
-                    to = {0, 0, (float)(vid_side_width() / w * w), (float)out_h};
     if (fill_sheet(&sheet, r))
         SDL_RenderTexture(r, sheet.texture, &from, &to);
     vid_view_picture(vid_mode() == VID_MODE_12H ? VID12_WIDTH : VID_WIDTH);
