@@ -44,9 +44,18 @@ Touch controls (one finger stands for the left button):
 
 - one finger: the left button. A tap clicks, holding or dragging holds
   it down.
-- two-finger tap: right click.
+- two-finger tap: right click; Escape while typing a name or in a cut-scene
+  (a one-finger tap skips one scene).
 - three-finger tap: the port menu (F1).
-- four-finger tap: the on-screen keyboard.
+- four-finger tap: the on-screen keyboard. It opens by itself while the game
+  asks for a name, and a tap brings it back.
+
+Leaving the app presses the quick-save key (F11): with the Autosave
+improvement on, the game is saved wherever a quick save works.
+
+An app without bundled data asks for a copy of the game: "Choose ZIP or
+ISO..." and "Choose folder..." open the Files picker. The port menu (System)
+can import another copy the same way.
 
 A hardware keyboard and a mouse or trackpad work too. The app does not
 quit: leaving the game (Exit to DOS, the menu's Quit) goes back to the

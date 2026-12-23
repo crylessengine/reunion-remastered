@@ -7,13 +7,14 @@
 // The scheduled button releases exist because the game polls the button state
 // once per 70 Hz frame: a press and release returned in the same frame would
 // be lost.
+//
+// The app leaving the screen presses F11 (the autosave), gives the game a
+// moment to write it and then holds the loop until the app is back.
 #include "platform/touch.h"
 
 #include <SDL3/SDL.h>
 
 #include "platform/video.h"
-
-#ifdef SDL_PLATFORM_IOS
 
 enum : int {
     PRESS_DELAY = 70,  // ms a finger rests before the left button goes down
@@ -21,6 +22,7 @@ enum : int {
     TAP_MAX = 500,     // ms a multi-finger tap may take
     DRAG_START = 12,   // window points before a drag presses the button
     QUEUE_SIZE = 16,
+    SAVE_POLLS = 30,   // polls the game gets for its autosave
 };
 
 typedef enum : int {
@@ -35,11 +37,13 @@ static SDL_Event queue[QUEUE_SIZE];
 static int queue_head, queue_count;
 static Phase phase;
 static int fingers, max_fingers;
+static SDL_FingerID first_finger;
 static uint64_t down_time, press_time;
 static float px, py;          // the pointer's position, window coordinates
 static float down_x, down_y;  // where the first finger went down
 static uint64_t release_at;   // ms of a scheduled button release; 0: none
 static uint8_t release_button;
+static int leaving;  // polls left until the loop is held; 0: on the screen
 
 static void push(const SDL_Event *e)
 {
@@ -78,15 +82,15 @@ static void push_motion(void)
     push(&e);
 }
 
-// F1, the port menu's key (input.c).
-static void push_key(bool down)
+// F1, the port menu's key, and F11, the autosave's (input.c).
+static void push_key(SDL_Keycode key, SDL_Scancode scancode, bool down)
 {
     SDL_Event e = {0};
     e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
     e.key.timestamp = SDL_GetTicksNS();
     e.key.windowID = SDL_GetWindowID(vid_window());
-    e.key.key = SDLK_F1;
-    e.key.scancode = SDL_SCANCODE_F1;
+    e.key.key = key;
+    e.key.scancode = scancode;
     e.key.down = down;
     e.key.repeat = false;
     e.key.mod = SDL_KMOD_NONE;
@@ -137,12 +141,13 @@ static void finger_event(const SDL_Event *e)
         down_y = py;
         down_time = now;
         max_fingers = 1;
+        first_finger = e->tfinger.fingerID;
         phase = PHASE_PENDING;
         push_motion();
         break;
     }
     case SDL_EVENT_FINGER_MOTION: {
-        if (phase == PHASE_IDLE || phase == PHASE_MULTI)
+        if (phase == PHASE_IDLE || phase == PHASE_MULTI || e->tfinger.fingerID != first_finger)
             return;
         int w, h;
         SDL_GetWindowSize(vid_window(), &w, &h);
@@ -185,8 +190,8 @@ static void finger_event(const SDL_Event *e)
                 push_button(SDL_BUTTON_RIGHT, true);
                 schedule_release(now + CLICK_HOLD, SDL_BUTTON_RIGHT);
             } else if (max_fingers == 3) {
-                push_key(true);
-                push_key(false);
+                push_key(SDLK_F1, SDL_SCANCODE_F1, true);
+                push_key(SDLK_F1, SDL_SCANCODE_F1, false);
             } else if (max_fingers >= 4) {
                 if (SDL_TextInputActive(vid_window()))
                     SDL_StopTextInput(vid_window());
@@ -200,6 +205,33 @@ static void finger_event(const SDL_Event *e)
     }
     default:
         break;
+    }
+}
+
+// iOS took the fingers away: no button stays down.
+static void drop_gesture(void)
+{
+    if (release_at)
+        push_button(release_button, false);
+    else if (phase == PHASE_LEFT_HELD)
+        push_button(SDL_BUTTON_LEFT, false);
+    release_at = 0;
+    phase = PHASE_IDLE;
+    fingers = max_fingers = 0;
+}
+
+static void wait_for_foreground(void)
+{
+    SDL_Event e;
+    for (;;) {
+        if (!SDL_WaitEventTimeout(&e, 250))
+            continue;
+        if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND)
+            break;
+        if (e.type == SDL_EVENT_QUIT) {
+            SDL_PushEvent(&e);
+            break;
+        }
     }
 }
 
@@ -219,43 +251,48 @@ static bool poll_gesture(SDL_Event *e)
             queue_count--;
             return true;
         }
-        if (!SDL_PollEvent(e))
+        if (!SDL_PollEvent(e)) {
+            // The loop has read everything: one more round of the game.
+            if (leaving && --leaving == 0)
+                wait_for_foreground();
             return false;
+        }
         if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION
             || e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED)
             finger_event(e);
+        else if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+            if (!leaving) {
+                leaving = SAVE_POLLS;
+                drop_gesture();
+                push_key(SDLK_F11, SDL_SCANCODE_F11, true);
+                push_key(SDLK_F11, SDL_SCANCODE_F11, false);
+            }
+        } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND)
+            leaving = 0;
         else
             return true;
     }
 }
 
-#endif
-
 void touch_init(void)
 {
-#ifdef SDL_PLATFORM_IOS
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     enabled = true;
-#endif
 }
 
 bool touch_poll_event(SDL_Event *e)
 {
-#ifdef SDL_PLATFORM_IOS
     if (enabled)
         return poll_gesture(e);
-#endif
     return SDL_PollEvent(e);
 }
 
 void touch_mouse_state(float *x, float *y)
 {
-#ifdef SDL_PLATFORM_IOS
     if (enabled) {
         *x = px;
         *y = py;
         return;
     }
-#endif
     SDL_GetMouseState(x, y);
 }

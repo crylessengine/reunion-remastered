@@ -79,6 +79,9 @@ static void mix_one_retrace(void)
 // costs more than a frame of the game and changes nothing it sees.
 enum : uint64_t { AUTOPILOT_PRESENT_NS = 1000000000 / 60 };
 static uint64_t last_present_ns;
+#ifdef SDL_PLATFORM_IOS
+enum : uint64_t { IOS_PRESENT_NS = 1000000000 / 60 };
+#endif
 
 static void present(void)
 {
@@ -88,6 +91,16 @@ static void present(void)
             return;
         last_present_ns = now;
     }
+#ifdef SDL_PLATFORM_IOS
+    // Metal has no vsync to turn off on iOS: it holds a program that draws
+    // more often than the display shows, which would slow the game down to
+    // 60 retraces a second. So a retrace in seven isn't drawn.
+    static uint64_t next_present_ns;
+    uint64_t now = SDL_GetTicksNS();
+    if (now < next_present_ns)
+        return;
+    next_present_ns = SDL_max(next_present_ns + IOS_PRESENT_NS, now - IOS_PRESENT_NS);
+#endif
     vid_present();
 }
 

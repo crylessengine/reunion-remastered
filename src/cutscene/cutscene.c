@@ -686,12 +686,14 @@ bool cutscene_play(Cutscene which)
     timing_set_quit_handler(on_quit);
     timing_set_restart_handler(on_restart);
     playing = true;
+    input_set_tap_keys(true);
     int jumped = setjmp(exit_jump);
     if (jumped == 0)
         cs_prog->run();
     else
         quit = jumped == JUMP_QUIT;
     playing = false;
+    input_set_tap_keys(false);
     timing_set_quit_handler(nullptr);
     timing_set_restart_handler(nullptr);
 

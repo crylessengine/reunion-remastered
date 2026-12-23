@@ -210,6 +210,11 @@ static void build_rows(void)
         r->enabled = config.effects;
         break;
     case SEC_VIDEO: {
+#ifdef SDL_PLATFORM_IOS
+        r = add(ROW_NOTE, R_NOTE, "Display", nullptr);
+        SDL_strlcpy(r->value, "Full screen", sizeof r->value);
+        break;
+#endif
 #ifdef __EMSCRIPTEN__
         // The page or the whole screen (Window or Desktop); the browser sets
         // the size.
@@ -682,7 +687,11 @@ static void draw_row(SDL_Renderer *r, const Row *row, float y, bool focused)
 
 void menu_draw(SDL_Renderer *r)
 {
+#ifdef SDL_PLATFORM_IOS
+    panel_begin(r, "REUNION", "2-finger tap: return");
+#else
     panel_begin(r, "REUNION", "F1: return");
+#endif
     panel_color(r, 60, 72, 110, 255);
     panel_fill(r, SPLIT_X, TOP_Y - 4, 1, VISIBLE_ROWS * ROW_H + 2);
     panel_fill(r, PANEL_X + 4, HELP_Y - 7, PANEL_W - 8, 1);

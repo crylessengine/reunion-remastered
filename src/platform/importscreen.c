@@ -10,6 +10,9 @@
 #include "platform/touch.h"
 #include "platform/video.h"
 #include "platform/web.h"
+#ifdef SDL_PLATFORM_IOS
+#include "platform/ios/ios.h"
+#endif
 
 // Layout, in the panel's 320x240 space (platform/panel.h).
 enum : int {
@@ -151,6 +154,9 @@ static void finish_import(void)
 {
     SDL_WaitThread(thread, nullptr);
     thread = nullptr;
+#ifdef SDL_PLATFORM_IOS
+    ios_import_finished();
+#endif
     char *text = importscreen_describe(&report, 0);
     if (text)
         SDL_Log("%s", text);
@@ -225,6 +231,10 @@ static void open_dialog(Button b)
     SDL_UnlockMutex(dialog_lock);
     if (busy)
         return;
+#ifdef SDL_PLATFORM_IOS
+    ios_choose_import(vid_window(), b == B_FOLDER, dialog_done);
+    return;
+#endif
     static const SDL_DialogFileFilter filters[] = {
         {"ZIP or ISO image", "zip;iso"},
         {"All files", "*"},
@@ -427,6 +437,8 @@ static void draw(SDL_Renderer *r)
     } else {
 #ifdef __EMSCRIPTEN__
         msg = "Or drop the ZIP or ISO onto this page.";
+#elifdef SDL_PLATFORM_IOS
+        msg = "Copy it to this iPad first, with AirDrop, iCloud Drive or a USB drive.";
 #else
         msg = "Or drop the folder or file onto this window.";
 #endif

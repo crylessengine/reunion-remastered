@@ -23,6 +23,7 @@ static bool (*key_hook)(const SDL_KeyboardEvent *e);
 // The hook took the last key press: its typed text is dropped too.
 static bool drop_text;
 static bool mouse_moved;
+static bool tap_keys;
 static int queue[QUEUE_SIZE];
 static int queue_head, queue_count;
 
@@ -121,11 +122,82 @@ static void key_down(const SDL_KeyboardEvent *e)
 void input_init(void)
 {
     // Not on iOS: it would pop up the on-screen keyboard over the game;
-    // the four-finger tap opens it instead (platform/touch.c).
+    // it shows while the game edits a line, or by the four-finger tap
+    // (platform/touch.c).
 #ifndef SDL_PLATFORM_IOS
     SDL_Renderer *renderer = vid_renderer();
     if (renderer)
         SDL_StartTextInput(SDL_GetRenderWindow(renderer));
+#endif
+}
+
+#ifdef SDL_PLATFORM_IOS
+static bool editing;
+
+// Starting again shows a keyboard the player has hidden.
+static void show_keyboard(void)
+{
+    SDL_Window *window = vid_window();
+    SDL_StopTextInput(window);
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
+    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
+    SDL_StartTextInputWithProperties(window, props);
+    SDL_DestroyProperties(props);
+}
+
+void input_edit_begin(int x, int y, int w)
+{
+    SDL_Renderer *renderer = vid_renderer();
+    if (!renderer || autopilot_active())
+        return;
+    // SDL moves the picture up when the keyboard would cover the line.
+    const float sy = (float)DISPLAY_HEIGHT / VID_HEIGHT;
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    SDL_RenderCoordinatesToWindow(renderer, (float)x, (float)y * sy, &x0, &y0);
+    SDL_RenderCoordinatesToWindow(renderer, (float)(x + w), (float)(y + 12) * sy, &x1, &y1);
+    SDL_Rect area = {(int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0)};
+    SDL_SetTextInputArea(vid_window(), &area, 0);
+    editing = true;
+    show_keyboard();
+}
+
+void input_edit_end(void)
+{
+    if (!editing)
+        return;
+    editing = false;
+    SDL_StopTextInput(vid_window());
+}
+#else
+void input_edit_begin(int, int, int)
+{
+}
+
+void input_edit_end(void)
+{
+}
+#endif
+
+void input_set_tap_keys(bool on)
+{
+    tap_keys = on;
+}
+
+// A finger's click, besides the mouse button it presses.
+static void tapped(uint8_t button)
+{
+    bool escape = button == SDL_BUTTON_RIGHT;
+    if (tap_keys)
+        push_key(escape ? 27 : ' ');
+#ifdef SDL_PLATFORM_IOS
+    if (editing) {
+        if (escape)
+            push_key(27);
+        else
+            show_keyboard();
+    }
 #endif
 }
 
@@ -147,6 +219,8 @@ void input_pump(void)
             uint8_t down = e.button.down;
             set_position(e.button.x, e.button.y);
             mouse_moved = true;
+            if (down && e.button.which == SDL_TOUCH_MOUSEID)
+                tapped(e.button.button);
             if (e.button.button == SDL_BUTTON_LEFT)
                 mouse.left = down;
             else if (e.button.button == SDL_BUTTON_RIGHT)
@@ -201,6 +275,8 @@ bool input_take_menu_request(void)
 
 void input_reset(void)
 {
+    input_edit_end();
+    tap_keys = false;
     quit = false;
     restart = false;
     menu_request = false;

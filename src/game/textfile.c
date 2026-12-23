@@ -9,6 +9,7 @@
 #include "game/mouse.h"
 #include "game/system.h"
 #include "platform/fs.h"
+#include "platform/input.h"
 
 bool (*TextFile_KeyPressed)(void) = Crt_KeyPressed;
 char (*TextFile_ReadKey)(void) = Crt_ReadKey;
@@ -77,6 +78,7 @@ void TextFile_BeginInput(uint8_t *s, int16_t x, int16_t y, int16_t width)
     ds.TextFile_InputActive = 1;
     ds.TextFile_InputEscaped = 0;
     place_cursor();
+    input_edit_begin(x, y, width * 6);
 }
 
 // 398f:011a
@@ -88,6 +90,7 @@ void TextFile_EndInput(void)
         game_free(ds.TextFile_InputBackup);
         ds.TextFile_InputActive = 0;
     }
+    input_edit_end();
 }
 
 // 398f:0179
